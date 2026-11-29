@@ -27,10 +27,12 @@ function movePoint(p, x, y) {
   p.px += dx; p.py += dy;
 }
 
-function groundAt(x) {
-  // 石墩顶面
+function groundAt(x, y) {
+  // 石墩顶面：只有点在墩顶上方时才是地面；已经沉到墩顶下方（水里/墩侧）
+  // 的点不能被抬回墩顶（第 7 轮 P2-1：落水轮子从 y=739 弹回 536）。
+  // 地面（y=620）是世界地板，任何 x 都返回它。
   for (const post of POSTS) {
-    if (x >= post.x && x <= post.x + post.w) return post.y;
+    if (x >= post.x && x <= post.x + post.w && y < post.y) return post.y;
   }
   // 河面区间没有地面，只有水
   if (x > GAP.a && x < GAP.b) return null;
@@ -99,7 +101,7 @@ function collide(pts, links, events) {
     if (p.pin || p.dead) continue;
     // 地面 / 石墩：落到地面时把竖直速度清零，否则 Verlet 会把压入地面的
     // 位移攒成向下的速度，滚下边缘时突然爆发。
-    const gy = groundAt(p.x);
+    const gy = groundAt(p.x, p.y);
     if (gy !== null && p.y + p.r > gy) {
       p.y = gy - p.r;
       p.py = p.y;

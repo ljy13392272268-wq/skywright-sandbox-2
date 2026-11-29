@@ -578,7 +578,11 @@ function createWorld(seed = 7) {
 
   w.step = (dt) => {
     w.time += dt;
-    // 跑前记下小车位置：单帧位移超过 25px 就是被顶飞了（正常开 7px/帧）。
+    // 跑前记下小车位置：单帧位移超过 25px 就是被顶飞了（正常开 7px/帧，
+    // 气球飞行约 10px/帧；泵速 33px/帧起。第 7 轮 P1-3 曾建议提到 40px
+    // 以避让气球 35.3px 的个例，但 40px 会漏掉竖梁顶飞的 33.1px、
+    // 让弹飞的车照样过关；安全网以拦住弹飞为准，25px 保留。
+    // 气球标准赢法（r4 六气球）单帧不超 25px，不受影响）。
     const before = w.running ? w.cart.map((i) => [w.pts[i].x, w.pts[i].y]) : null;
     // 暂停时不跑物理，只更新粒子与闪光。
     const events = w.running
