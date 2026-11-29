@@ -154,10 +154,12 @@ function twoBeams(w) { w.addBeam(452, 560, 640, 560); w.addBeam(640, 560, 760, 5
   w.placePoint(pinIdx, 500, 500);
   check('P1-3a 钉点拖不动', w.pts[pinIdx].x === px && w.pts[pinIdx].y === py, '');
   const w2 = createWorld(7);
-  const wheelIdx = w2.addWheel(500, 500);
-  w2.addBeam(500, 500, 600, 500);
+  // 车轮放 (600,450)：离小车够远，不触发“实心件不能贴着小车放”
+  // 的重叠拒绝；梁从车轮正上方起笔，端点应新建节点、不粘车轮。
+  const wheelIdx = w2.addWheel(600, 450);
+  w2.addBeam(600, 450, 700, 450);
   const last = w2.pts[w2.pts.length - 1];
-  check('P1-3b 梁端点不粘车轮', last.kind === 'node' && w2.pts[wheelIdx].x === 500, `lastKind=${last.kind}`);
+  check('P1-3b 梁端点不粘车轮', last.kind === 'node' && w2.pts[wheelIdx].x === 600, `lastKind=${last.kind}`);
 }
 // 16. 水面 620、出生轮底贴墩顶
 {

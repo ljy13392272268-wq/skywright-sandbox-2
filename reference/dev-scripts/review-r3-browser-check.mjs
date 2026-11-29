@@ -81,6 +81,37 @@ await shot('r3-first-screen.jpg');
   check('P2-2 合法桥面梁仍能搭', sOk.links === before.links + 1 && sOk.score === before.score + 2, `links=${sOk.links} score=${sOk.score}`);
 }
 
+// --- 2c. 第 6 轮 P1-1 状态可见、P1-2 相切带、P2 成功清状态、favicon ---
+{
+  // P1-1：被拦提示要画在画布上（红字），不只是写进 1×1px 的 #status。
+  await key('Digit1', '1', 49); // 木梁
+  await drag(455, 560, 489, 480); // 应被拦
+  const statusPx = await ev(`(()=>{const c=document.getElementById('game'); const x=c.getContext('2d'); const d=x.getImageData(0,655,400,25).data; let red=0; for(let i=0;i<d.length;i+=4){ if(d[i]>200 && d[i+1]<180 && d[i+2]<180) red++; } return red;})()`);
+  check('P1-1 被拦提示画在画布上（红字可见）', statusPx > 20, `redPixels=${statusPx}`);
+  // P2：合法放置成功后状态栏清空（旧的被拦提示不残留）。
+  // 画第二段桥面梁 (640,560)->(760,560)：第一段已在 2b 里搭好，
+  // 再画同一段会是重复线、放不成，状态清不掉是测试写错不是游戏错。
+  await drag(640, 560, 760, 560);
+  const statusAfterOk = await ev(`document.getElementById('status').textContent`);
+  check('P2 成功放置后状态栏清空', statusAfterOk === '', `status=${JSON.stringify(statusAfterOk)}`);
+  // favicon：有 link[rel=icon] 就不再请求 /favicon.ico 404。
+  const hasIcon = await ev(`!!document.querySelector('link[rel="icon"]')`);
+  check('P2 favicon 已声明（不再 404）', hasIcon, `hasIcon=${hasIcon}`);
+}
+// P1-2：桥面梁 y=556（原来被拦）在浏览器里也能搭——新开一局，避免
+// y=560 的梁吸附成重复线。
+{
+  await send('Page.navigate', { url: BASE });
+  await sleep(2000);
+  await click(640, 400); // 点标题进入
+  await sleep(600);
+  await drag(452, 556, 640, 556);
+  const s556 = await st();
+  // links=4：小车自己的 3 根连杆 + 新搭的 1 根桥面梁。
+  check('P1-2 桥面梁 y=556 浏览器里能搭', s556.links === 4 && s556.score === 2, `links=${s556.links} score=${s556.score}`);
+}
+
+
 // --- 3. 纯鼠标两段梁过关（回归）+ P2-2 R 语义 ---
 await send('Page.navigate', { url: BASE }); // P2-2 已留一根梁，重进一局
 await sleep(2000);
