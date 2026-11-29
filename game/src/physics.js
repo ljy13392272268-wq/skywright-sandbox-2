@@ -4,9 +4,7 @@
 // stepWorld 每帧跑 2 个子步，每子步 10 次约束迭代；返回本帧发生的事件
 // （断裂 / 入水 / 爆炸），由 world.js 转成粒子和音效。
 
-import { GRAV, GROUND_Y, WATER_TOP, SINK_Y, GAP, POSTS, MAT } from './config.js';
-
-export function makePoint(x, y, opts = {}) {
+function makePoint(x, y, opts = {}) {
   return {
     x, y, px: x, py: y, ax: 0, ay: 0,
     m: opts.m ?? 1,
@@ -22,7 +20,7 @@ export function makePoint(x, y, opts = {}) {
 }
 
 // 移动一个点时必须同时改 x/y 和 px/py，否则 Verlet 会把位移当成巨大速度。
-export function movePoint(p, x, y) {
+function movePoint(p, x, y) {
   const dx = x - p.x;
   const dy = y - p.y;
   p.x = x; p.y = y;
@@ -200,7 +198,7 @@ function collide(pts, links, events) {
   }
 }
 
-export function explodeAt(pts, links, x, y, events) {
+function explodeAt(pts, links, x, y, events) {
   for (const p of pts) {
     if (p.pin || p.dead) continue;
     const dx = p.x - x;
@@ -230,7 +228,7 @@ export function explodeAt(pts, links, x, y, events) {
 }
 
 // 一帧物理：2 子步。返回事件列表；断掉的线由调用方从 links 里清掉。
-export function stepWorld(pts, links, dt, ctx) {
+function stepWorld(pts, links, dt, ctx) {
   const events = [];
   const sub = dt / 2;
   for (let s = 0; s < 2; s++) {

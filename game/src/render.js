@@ -2,24 +2,33 @@
 // 工具栏按钮从 x=158 起，每格 58 宽，标题占前 150px——main.js 用同一个
 // toolbarLayout 做点按判定，所以两边必须一致。
 
-import {
-  VIEW_W, VIEW_H, GROUND_Y, WATER_TOP, GAP, POSTS, STAR, TOOLS, BAR_H, MAT, CHALLENGES,
-} from './config.js';
-
-export function toolbarLayout() {
+function toolbarLayout() {
   return { x: 158, cell: 58, y: 8, h: 48, count: TOOLS.length };
 }
 
-export function toolIndexAt(x, y) {
+function toolIndexAt(x, y) {
   const lay = toolbarLayout();
   if (y < lay.y || y > lay.y + lay.h) return -1;
   const i = Math.floor((x - lay.x) / lay.cell);
   return i >= 0 && i < lay.count ? i : -1;
 }
 
-// 运行/暂停按钮的位置：main.js 用同一个矩形做点按判定，两边必须一致。
-export function runButtonRect() {
-  return { x: 848, y: 84, w: 116, h: 36 };
+// 右上角一排按钮的位置：main.js 用同一个矩形做点按判定，两边必须一致。
+function runButtonRect() {
+  return { x: 824, y: 84, w: 140, h: 36 };
+}
+function challengeButtonRect() {
+  return { x: 824, y: 128, w: 140, h: 36 };
+}
+function restoreButtonRect() {
+  return { x: 824, y: 172, w: 140, h: 36 };
+}
+function clearButtonRect() {
+  return { x: 824, y: 216, w: 140, h: 36 };
+}
+// 已暂停横幅的位置：点一下继续跑。
+function pausedBannerRect() {
+  return { x: VIEW_W / 2 - 190, y: 84, w: 380, h: 34 };
 }
 
 function starPath(ctx, x, y, r, rot) {
@@ -45,7 +54,20 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function draw(ctx, world, ui) {
+// 新手提示的深色底板：白字直接画在浅色天空上看不清。
+function hintPlate(ctx, text, cx, cy) {
+  ctx.font = 'bold 15px sans-serif';
+  const w = ctx.measureText(text).width + 24;
+  ctx.fillStyle = 'rgba(15, 25, 40, 0.55)';
+  roundRect(ctx, cx - w / 2, cy - 20, w, 28, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, cx, cy);
+  ctx.textAlign = 'left';
+}
+
+function draw(ctx, world, ui) {
   // ---- 天空 ----
   const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
   sky.addColorStop(0, '#7ec3ee');
@@ -104,10 +126,6 @@ export function draw(ctx, world, ui) {
   water.addColorStop(1, '#2a7fc2');
   ctx.fillStyle = water;
   ctx.fillRect(GAP.a, WATER_TOP, GAP.b - GAP.a, VIEW_H - WATER_TOP);
-  // 河岸：水面抬到 640 后，缺口两侧 620-640 画上土岸，不露天空
-  ctx.fillStyle = '#8a6a45';
-  ctx.fillRect(GAP.a, GROUND_Y, 10, WATER_TOP - GROUND_Y);
-  ctx.fillRect(GAP.b - 10, GROUND_Y, 10, WATER_TOP - GROUND_Y);
   ctx.fillStyle = 'rgba(255,255,255,0.5)';
   for (let i = 0; i < 3; i++) {
     const wx = GAP.a + 30 + i * 70 + Math.sin(world.time * 2 + i * 2) * 8;
@@ -270,25 +288,24 @@ export function draw(ctx, world, ui) {
   }
   ctx.globalAlpha = 1;
 
-  // ---- 新手提示：还没搭过任何东西时，画一条虚线示例梁 ----
-  // 只在跨越深谷关、未运行、还没搭过非小车结构时出现；
-  // 摆拍场景里已有结构，不会出现。
-  if (!ui.title && !ui.running && !ui.drag && world.challenge === 0) {
+  // ---- 新手提示：还没搭过任何东西时，画虚线示例 ----
+  // 只在未运行、还没搭过非小车结构时出现；摆拍场景里已有结构，不会出现。
+  // 深色底板 + 深色虚线：白字白线压在浅色天空上看不清。
+  if (!ui.title && !ui.running && !ui.drag) {
     const built = world.links.some((l) => !world.cart.includes(l.a) && !world.cart.includes(l.b));
-    if (!built) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    if (!built && world.challenge === 0) {
+      ctx.strokeStyle = 'rgba(30, 58, 95, 0.85)';
       ctx.lineWidth = 3;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();
       ctx.moveTo(452, 560);
       ctx.lineTo(640, 560);
+      ctx.lineTo(760, 560);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 15px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('拖拽画梁，端点落在石墩或地面上才会钉住', 700, 520);
-      ctx.textAlign = 'left';
+      hintPlate(ctx, '拖拽画梁，端点落在石墩或地面上才会钉住', 700, 520);
+    } else if (!built && world.challenge === 1) {
+      hintPlate(ctx, '气球不算：搭 3 层塔，再斜伸桅杆碰星星', 640, 520);
     }
   }
 
@@ -346,7 +363,9 @@ export function draw(ctx, world, ui) {
   const chDef = CHALLENGES[ch];
   const wonMark = chDef && world.wonSet.has(chDef.id) ? ' ✓已过' : '';
   ctx.fillText(`目标：${chDef ? chDef.name : ''} — ${chDef ? chDef.goal : ''}${wonMark}`, 20, VIEW_H - 16);
-  ctx.fillText(`分数 ${world.score}   ★ ${world.stars}/2   最佳 ${ui.best}`, 560, VIEW_H - 16);
+  // 自由沙盒没有星：不显示 ★ x/2，免得误会。
+  const starText = world.challenge === 2 ? '' : `   ★ ${world.stars}/2`;
+  ctx.fillText(`分数 ${world.score}${starText}   最佳 ${ui.best}`, 560, VIEW_H - 16);
   ctx.fillText('空格 运行/暂停 · R 恢复 · C 清空 · W 风 · M 静音 · Tab 切换', 830, VIEW_H - 16);
 
   // ---- 运行/暂停按钮（真的能点，P0-5）----
@@ -362,17 +381,44 @@ export function draw(ctx, world, ui) {
     ctx.textAlign = 'left';
   }
 
-  if (!ui.running && !ui.title) {
+  // ---- 右上角按钮：切换关卡、恢复、清空（都能点，P0-6）----
+  if (!ui.title) {
+    const cb = challengeButtonRect();
     ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
-    roundRect(ctx, VIEW_W / 2 - 190, 84, 380, 34, 8);
+    roundRect(ctx, cb.x, cb.y, cb.w, cb.h, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`关卡：${CHALLENGES[world.challenge].name} ▶`, cb.x + cb.w / 2, cb.y + 23);
+    const rbb = restoreButtonRect();
+    ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
+    roundRect(ctx, rbb.x, rbb.y, rbb.w, rbb.h, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText('恢复', rbb.x + rbb.w / 2, rbb.y + 23);
+    const clb = clearButtonRect();
+    ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
+    roundRect(ctx, clb.x, clb.y, clb.w, clb.h, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText('清空', clb.x + clb.w / 2, clb.y + 23);
+    ctx.textAlign = 'left';
+  }
+
+  // 已暂停横幅：摆拍时不画（挡住星星）；平时点一下继续跑。
+  if (!ui.running && !ui.title && !ui.shot) {
+    const pb = pausedBannerRect();
+    ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
+    roundRect(ctx, pb.x, pb.y, pb.w, pb.h, 8);
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.font = '15px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('已暂停 — 搭好后按空格或点 ▶ 运行', VIEW_W / 2, 106);
+    ctx.fillText('已暂停 — 点这里继续，或按空格', VIEW_W / 2, 106);
     ctx.textAlign = 'left';
   }
-  if (world.won) {
+  if (world.won && !ui.shot) {
     ctx.fillStyle = '#ffd94d';
     ctx.font = 'bold 26px sans-serif';
     ctx.textAlign = 'center';

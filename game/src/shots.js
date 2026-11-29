@@ -2,9 +2,7 @@
 // 跑固定步数，停在画面最有张力的一刻。finish() 把摆拍中误触发的
 // 过关奖励扣掉，否则截图 HUD 上的星星和分数会对不上场景。
 
-import { STEP, STAR } from './config.js';
-
-export const SHOTS = ['cover', 'flight', 'tower', 'blast'];
+const SHOTS = ['cover', 'flight', 'tower', 'blast'];
 
 function finish(world) {
   if (world.won) {
@@ -28,7 +26,7 @@ function parkCart(world) {
   }
 }
 
-export function runShot(world, name) {
+function runShot(world, name) {
   world.clearAll();
   world.challenge = 0;
   world.running = true;
@@ -38,25 +36,31 @@ export function runShot(world, name) {
     // 截图上看着像物理出 bug。
     world.buildStarter();
     parkCart(world);
-    world.placePoint(world.cart[0], 452, 536);
-    world.placePoint(world.cart[1], 520, 536);
-    world.placePoint(world.cart[2], 486, 506);
+    // 小车停在桥面中间：左轮别贴着墩边，不然会从 452 的边缘滑下去。
+    world.placePoint(world.cart[0], 486, 536);
+    world.placePoint(world.cart[1], 554, 536);
+    world.placePoint(world.cart[2], 520, 506);
     world.addBall(300, 602);
     world.addBall(380, 602);
     world.addBall(950, 602);
     runSteps(world, 10);
   } else if (name === 'flight') {
-    // 下垂的绳索桥 + 气球吊着小车飞越河面；绳索下垂浅一点、步数少一点，
-    // 否则绳结点沉到水底消失，桥就看不见了。
+    // 下垂的绳索桥 + 气球吊着小车飞越河面。小车先放到河面上空，
+    // 气球系在两个车轮上，整车一起飞——气球只吊车身硬拉，
+    // 车轮还压在桥上，30 帧就把车扯散了。
     world.addRope(452, 560, 520, 588);
     world.addRope(520, 588, 580, 600);
     world.addRope(580, 600, 640, 604);
     world.addRope(640, 604, 700, 600);
     world.addRope(700, 600, 760, 588);
     world.addRope(760, 588, 828, 560);
-    world.addBalloon(486, 400);
-    world.addBalloon(560, 380);
-    runSteps(world, 34);
+    world.placePoint(world.cart[0], 566, 450);
+    world.placePoint(world.cart[1], 634, 450);
+    world.placePoint(world.cart[2], 600, 420);
+    world.addBalloon(566, 380);
+    world.addBalloon(634, 380);
+    // 跑 30 步：小车在河面上空、姿态放平、连杆全在，再晚就沉进水里了。
+    runSteps(world, 30);
   } else if (name === 'tower') {
     world.setChallenge(1);
     parkCart(world);
@@ -82,7 +86,10 @@ export function runShot(world, name) {
     world.addBeam(468, 236, 580, 190);
     world.addBeam(580, 190, 610, 155);
     world.addBeam(502, 236, 610, 155);
-    runSteps(world, 20);
+    // 跑到判赢为止（最多 60 步）：摘星要连续碰星 30 帧才算赢，
+    // 截图是塔站住 0.5 秒的那一刻，不是首帧定格。
+    let n = 0;
+    while (!world.won && n < 60) { world.step(STEP); n += 1; }
   } else if (name === 'blast') {
     parkCart(world);
     // 小车挪到河对岸的草地上看爆炸（保持和出生时一样的相对位置，
@@ -106,5 +113,4 @@ export function runShot(world, name) {
 
   finish(world);
   world.running = false;
-  void STAR;
 }

@@ -1,6 +1,6 @@
 // 轻量伪随机数：xorshift32。摆拍用固定种子，保证同一场景每次跑出同一画面。
 
-export function makeRng(seed) {
+function makeRng(seed) {
   let s = (seed >>> 0) || 1;
   return {
     next() {

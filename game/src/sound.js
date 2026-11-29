@@ -1,7 +1,7 @@
 // 全部音效都是 WebAudio 合成的，没有外部音频文件。
 // 首次用户手势之后才建 AudioContext，避免浏览器拦截。
 
-export function createSfx() {
+function createSfx() {
   const sfx = {
     ctx: null,
     muted: false,

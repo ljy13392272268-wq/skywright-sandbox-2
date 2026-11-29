@@ -1,15 +1,14 @@
 // 启动、主循环、标题/游玩两屏、工具栏动作、抓取、最佳分、摆拍模式。
 // 固定步长循环；暂停时只画不跑物理，空格或运行才跑。
 
-import { STEP, VIEW_W, VIEW_H, BEST_KEY, TOOLS, MAT } from './config.js';
-import { createWorld } from './world.js';
-import { draw, toolIndexAt, runButtonRect } from './render.js';
-import { wireInput } from './input.js';
-import { createSfx } from './sound.js';
-import { runShot } from './shots.js';
-
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+// Retina/1080p 发虚：backing store 按 devicePixelRatio 放大；
+// 画布 CSS 宽上限锁 1280px（见 index.html），不再被 1.5 倍拉伸。
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+canvas.width = VIEW_W * dpr;
+canvas.height = VIEW_H * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 const statusEl = document.getElementById('status');
 
 const params = new URLSearchParams(location.search);
@@ -19,6 +18,7 @@ const seed = Number(params.get('seed') || 7);
 const world = createWorld(seed);
 const sfx = createSfx();
 world.onSound = (name) => { if (sfx[name]) sfx[name](); };
+world.onWin = () => setStatus('已过关');
 
 let title = !shotName;
 let tool = 0;
@@ -52,6 +52,9 @@ wireInput(canvas, {
   down(p) {
     sfx.ensure();
     if (title) {
+      // 标题页点工具栏，顺手选中那个工具，不只是关掉标题。
+      const ti0 = toolIndexAt(p.x, p.y);
+      if (ti0 >= 0) tool = ti0;
       title = false;
       sfx.click();
       setStatus('开始搭建');
@@ -63,11 +66,43 @@ wireInput(canvas, {
       sfx.click();
       return;
     }
-    // 真的运行/暂停按钮：不用键盘也能点（P0-5，画布里画的，不是文案）
+    // 右上角的一排按钮：运行/暂停、切换关卡、恢复、清空，全都能点；
+    // 已暂停横幅点一下继续跑。
+    const inRect = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
     const rb = runButtonRect();
-    if (p.x >= rb.x && p.x <= rb.x + rb.w && p.y >= rb.y && p.y <= rb.y + rb.h) {
+    if (inRect(rb)) {
       if (world.running) pauseRun();
       else startRun();
+      sfx.click();
+      return;
+    }
+    if (inRect(challengeButtonRect())) {
+      world.running = false;
+      world.setChallenge((world.challenge + 1) % 3);
+      snapshot = null;
+      setStatus('开始搭建');
+      sfx.click();
+      return;
+    }
+    if (inRect(restoreButtonRect())) {
+      if (snapshot) {
+        world.restoreSnapshot(snapshot);
+        world.running = false;
+        setStatus('已恢复跑前搭建');
+      }
+      sfx.click();
+      return;
+    }
+    if (inRect(clearButtonRect())) {
+      world.clearAll();
+      snapshot = null;
+      world.running = false;
+      setStatus('已清空');
+      sfx.click();
+      return;
+    }
+    if (!world.running && inRect(pausedBannerRect())) {
+      startRun();
       sfx.click();
       return;
     }
@@ -79,6 +114,8 @@ wireInput(canvas, {
       let bestD = 40;
       world.pts.forEach((pt, i) => {
         if (pt.dead || pt.pin) return;
+        // 小车不能抓：拖着车身过河是作弊；自由沙盒里随便玩，不设限。
+        if (world.challenge !== 2 && world.cart.includes(i)) return;
         const d = Math.hypot(pt.x - p.x, pt.y - p.y);
         if (d < bestD) { bestD = d; bestIdx = i; }
       });
@@ -151,6 +188,7 @@ wireInput(canvas, {
       world.clearAll();
       snapshot = null;
       world.running = false;
+      setStatus('已清空');
     } else if (key === 'w' || key === 'W') {
       world.wind = world.wind === 0 ? 1 : 0;
     } else if (key === 'm' || key === 'M') {
@@ -190,8 +228,8 @@ function dragPreview() {
 if (shotName) {
   title = false;
   runShot(world, shotName);
-  draw(ctx, world, { tool, drag: null, title: false, running: false, best });
-  draw(ctx, world, { tool, drag: null, title: false, running: false, best });
+  draw(ctx, world, { tool, drag: null, title: false, running: false, best, shot: true });
+  draw(ctx, world, { tool, drag: null, title: false, running: false, best, shot: true });
   window.__shotReady = true;
 }
 
@@ -229,11 +267,10 @@ function frame(now) {
     title,
     running: world.running,
     best,
+    shot: !!shotName,
   });
   frames++;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-void VIEW_W;
-void VIEW_H;

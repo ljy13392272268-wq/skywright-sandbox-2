@@ -1,20 +1,12 @@
 // 世界状态：点、线、粒子、分数、胜负。物理步进在 physics.js，
 // 这里管“搭什么、怎么算分、什么时候算赢”。
 
-import {
-  GROUND_Y, WATER_TOP, GAP, POSTS, STAR, CART, WIN_X, WIN_Y,
-  SNAP, MAT, SCORE, CHALLENGES,
-} from './config.js';
-import { makeRng } from './random.js';
-import { makePoint, movePoint, stepWorld, explodeAt } from './physics.js';
-
-export { movePoint };
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
-export function createWorld(seed = 7) {
+function createWorld(seed = 7) {
   const w = {
     pts: [],
     links: [],
@@ -23,6 +15,8 @@ export function createWorld(seed = 7) {
     score: 0,
     stars: 0,
     won: false,
+    starTouch: 0,
+    onWin: null,
     wonSet: new Set(),
     challenge: 0,
     running: false,
@@ -139,10 +133,11 @@ export function createWorld(seed = 7) {
 
   w.eraseAt = (x, y) => {
     // 先找最近的线：只断这一根线，节点留着，塔不会逐段塌。
+    // 找线半径 24px：点偏一点也先断线，不会误删节点。
     // 小车自己的连杆不拆，小车也拆不掉，跨谷关永远有解。
     const inCart = (i) => w.cart.includes(i);
     let best = null;
-    let bestD = 14;
+    let bestD = 24;
     for (const l of w.links) {
       if (l.broken) continue;
       if (inCart(l.a) && inCart(l.b)) continue;
@@ -164,15 +159,17 @@ export function createWorld(seed = 7) {
       w.burst(x, y, 8, '#9a8a7a');
       return true;
     }
+    // 删点只删“孤点”：还有没断的线连着的节点不许删，
+    // 点偏 20px 也只会断一根线，塔不会被一点击塌。
     const p = nearestPoint(x, y, 30);
     if (p >= 0 && !inCart(p)) {
-      w.pts[p].dead = true;
-      w.score = Math.max(0, w.score - (SCORE[w.pts[p].kind] || 0));
-      for (const l of w.links) {
-        if (l.a === p || l.b === p) l.broken = true;
+      const hasLink = w.links.some((l) => !l.broken && (l.a === p || l.b === p));
+      if (!hasLink) {
+        w.pts[p].dead = true;
+        w.score = Math.max(0, w.score - (SCORE[w.pts[p].kind] || 0));
+        w.burst(x, y, 8, '#9a8a7a');
+        return true;
       }
-      w.burst(x, y, 8, '#9a8a7a');
-      return true;
     }
     return false;
   };
@@ -239,7 +236,7 @@ export function createWorld(seed = 7) {
 
   w.takeSnapshot = () => JSON.stringify({
     pts: w.pts, links: w.links, score: w.score, stars: w.stars, won: w.won,
-    wonSet: [...w.wonSet],
+    wonSet: [...w.wonSet], cart: [...w.cart], challenge: w.challenge,
   });
 
   w.restoreSnapshot = (json) => {
@@ -252,9 +249,11 @@ export function createWorld(seed = 7) {
     w.wonSet = new Set(s.wonSet || []);
     w.particles = [];
     w.flashes = [];
-    // 恢复后小车的索引可能变了：按 kind 重新找
-    w.cart = [];
-    w.pts.forEach((p, i) => { if (p.kind === 'wheel' || p.kind === 'cart') w.cart.push(i); });
+    w.starTouch = 0;
+    // 小车索引存在快照里，直接恢复：按 kind 反推会把玩家自己放的
+    // 车轮也算进小车，右岸放个轮子按 R 就能骗过关。
+    w.cart = [...(s.cart || [])];
+    if (typeof s.challenge === 'number') w.challenge = s.challenge;
   };
 
   w.clearAll = () => {
@@ -266,11 +265,16 @@ export function createWorld(seed = 7) {
     w.stars = 0;
     w.won = false;
     w.wonSet = new Set();
+    w.starTouch = 0;
     w.cart = [];
     w.spawnCart();
-    // 摘星关里小车马达本来就是关的，清掉重建后也要保持关着
+    // 摘星关里小车马达本来就是关的，清掉重建后也要保持关着；
+    // 小车也得回左墩旁的地面上，别占着塔基。
     if (w.challenge === 1) {
       for (const i of w.cart) { const p = w.pts[i]; if (p && p.kind === 'wheel') p.motor = false; }
+      w.placePoint(w.cart[0], 380, 596);
+      w.placePoint(w.cart[1], 448, 596);
+      w.placePoint(w.cart[2], 414, 566);
     }
   };
 
@@ -279,10 +283,25 @@ export function createWorld(seed = 7) {
   w.setChallenge = (i) => {
     w.challenge = i;
     w.won = false;
+    w.starTouch = 0;
     const motorOn = i !== 1;
     for (const ci of w.cart) {
       const p = w.pts[ci];
       if (p && p.kind === 'wheel') p.motor = motorOn;
+    }
+    // 摘星关的小车挪到左墩旁的地面上（塔基在左墩上，别占着）；
+    // 切回来时再挪回墩顶。只在小车还在原位时挪——玩家自己开走的车不动。
+    const body = w.pts[w.cart[2]];
+    if (body) {
+      if (i === 1 && Math.hypot(body.x - CART.x, body.y - (CART.y - 30)) < 60) {
+        w.placePoint(w.cart[0], 380, 596);
+        w.placePoint(w.cart[1], 448, 596);
+        w.placePoint(w.cart[2], 414, 566);
+      } else if (i !== 1 && Math.hypot(body.x - 414, body.y - 566) < 60) {
+        w.placePoint(w.cart[0], CART.x - 34, CART.y);
+        w.placePoint(w.cart[1], CART.x + 34, CART.y);
+        w.placePoint(w.cart[2], CART.x, CART.y - 30);
+      }
     }
   };
 
@@ -291,16 +310,21 @@ export function createWorld(seed = 7) {
     if (w.wonSet.has(ch.id)) return false;
     let done = false;
     if (ch.id === 'cross') {
-      done = w.cart.some((i) => {
+      // 三个点（车身 + 两个车轮）都活着、都到了对岸，才算开过去：
+      // 只拖一个车身过去不算，车轮散架了也不算。
+      done = w.cart.length === 3 && w.cart.every((i) => {
         const p = w.pts[i];
         return p && !p.dead && p.x > WIN_X && p.y < WIN_Y;
       });
     } else if (ch.id === 'star') {
-      // 碰星的点必须沿着没断的线一路连回钉在地面/石墩上的点：
-      // 气球吊木箱、抓取拖个孤立节点去碰星，都不算。
+      // 碰星的点必须是结构节点，沿着没断的木梁/钢梁一路连回钉在地面/
+      // 石墩上的节点：炸药是 pin 但不是节点，不算根；绳索不算路；
+      // 气球、车轮、木箱都不是节点，碰星也不算。
+      // 还要在星星半径内连续保持 30 帧（0.5 秒）：首帧定格、绳索吊上去
+      // 的结构撑不到 0.5 秒，塌了就清零重数。
       const adj = new Map();
       for (const l of w.links) {
-        if (l.broken) continue;
+        if (l.broken || (l.kind !== 'beam' && l.kind !== 'girder')) continue;
         if (!adj.has(l.a)) adj.set(l.a, []);
         if (!adj.has(l.b)) adj.set(l.b, []);
         adj.get(l.a).push(l.b);
@@ -309,7 +333,7 @@ export function createWorld(seed = 7) {
       const grounded = new Set();
       const stack = [];
       w.pts.forEach((p, i) => {
-        if (!p.dead && p.pin) { grounded.add(i); stack.push(i); }
+        if (!p.dead && p.pin && p.kind === 'node') { grounded.add(i); stack.push(i); }
       });
       while (stack.length) {
         const i = stack.pop();
@@ -317,10 +341,12 @@ export function createWorld(seed = 7) {
           if (!grounded.has(j)) { grounded.add(j); stack.push(j); }
         }
       }
-      done = w.pts.some((p, i) => {
-        if (p.dead || p.kind === 'balloon' || !grounded.has(i)) return false;
+      const touch = w.pts.some((p, i) => {
+        if (p.dead || p.kind !== 'node' || !grounded.has(i)) return false;
         return dist(p.x, p.y, STAR.x, STAR.y) < STAR.r + 12;
       });
+      if (touch) w.starTouch += 1; else w.starTouch = 0;
+      done = w.starTouch >= STAR_HOLD_FRAMES;
     }
     if (done) {
       w.wonSet.add(ch.id);
@@ -330,6 +356,8 @@ export function createWorld(seed = 7) {
       w.flash(STAR.x, STAR.y);
       w.burst(STAR.x, STAR.y, 40, '#ffd94d');
       w.onSound?.('win');
+      w.onWin?.();
+      w.starTouch = 0;
       // 过关就停住：不然小车会继续往前冲，从 60px 高的石墩上翻下去。
       w.running = false;
     }
