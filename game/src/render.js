@@ -1,0 +1,358 @@
+// 画布渲染：天空、地面、河、石墩、星星、所有零件、粒子、工具栏、HUD、标题屏。
+// 工具栏按钮从 x=158 起，每格 58 宽，标题占前 150px——main.js 用同一个
+// toolbarLayout 做点按判定，所以两边必须一致。
+
+import {
+  VIEW_W, VIEW_H, GROUND_Y, WATER_TOP, GAP, POSTS, STAR, TOOLS, BAR_H, MAT,
+} from './config.js';
+
+export function toolbarLayout() {
+  return { x: 158, cell: 58, y: 8, h: 48, count: TOOLS.length };
+}
+
+export function toolIndexAt(x, y) {
+  const lay = toolbarLayout();
+  if (y < lay.y || y > lay.y + lay.h) return -1;
+  const i = Math.floor((x - lay.x) / lay.cell);
+  return i >= 0 && i < lay.count ? i : -1;
+}
+
+function starPath(ctx, x, y, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const a = rot + (i * Math.PI) / 5 - Math.PI / 2;
+    const px = x + Math.cos(a) * rr;
+    const py = y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+export function draw(ctx, world, ui) {
+  // ---- 天空 ----
+  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  sky.addColorStop(0, '#7ec3ee');
+  sky.addColorStop(0.55, '#a8d8f5');
+  sky.addColorStop(1, '#e8f4d8');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // 太阳
+  ctx.fillStyle = '#ffd94d';
+  ctx.beginPath();
+  ctx.arc(1120, 90, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 217, 77, 0.35)';
+  ctx.beginPath();
+  ctx.arc(1120, 90, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 云（缓慢漂移）
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  const clouds = [[180, 110], [520, 70], [860, 130], [1080, 180], [300, 190]];
+  for (const [bx, by] of clouds) {
+    const cx = ((bx + world.time * 9) % 1500) - 110;
+    ctx.beginPath();
+    ctx.ellipse(cx, by, 62, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 34, by + 6, 44, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 38, by + 7, 40, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 远山
+  ctx.fillStyle = '#8fb8a0';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  ctx.lineTo(220, 470);
+  ctx.lineTo(430, GROUND_Y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#7aa88f';
+  ctx.beginPath();
+  ctx.moveTo(880, GROUND_Y);
+  ctx.lineTo(1080, 480);
+  ctx.lineTo(1280, GROUND_Y);
+  ctx.closePath();
+  ctx.fill();
+
+  // ---- 地面与河 ----
+  ctx.fillStyle = '#7ec850';
+  ctx.fillRect(0, GROUND_Y, GAP.a, VIEW_H - GROUND_Y);
+  ctx.fillRect(GAP.b, GROUND_Y, VIEW_W - GAP.b, VIEW_H - GROUND_Y);
+  ctx.fillStyle = '#5da83a';
+  ctx.fillRect(0, GROUND_Y, VIEW_W, 6);
+  // 河水
+  const water = ctx.createLinearGradient(0, WATER_TOP, 0, VIEW_H);
+  water.addColorStop(0, '#4db2e8');
+  water.addColorStop(1, '#2a7fc2');
+  ctx.fillStyle = water;
+  ctx.fillRect(GAP.a, WATER_TOP, GAP.b - GAP.a, VIEW_H - WATER_TOP);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (let i = 0; i < 3; i++) {
+    const wx = GAP.a + 30 + i * 70 + Math.sin(world.time * 2 + i * 2) * 8;
+    ctx.fillRect(wx, WATER_TOP + 12 + i * 14, 44, 3);
+  }
+
+  // 石墩
+  for (const post of POSTS) {
+    ctx.fillStyle = '#9a9a9a';
+    ctx.fillRect(post.x, post.y, post.w, post.h);
+    ctx.fillStyle = '#7d7d7d';
+    ctx.fillRect(post.x, post.y, post.w, 8);
+    ctx.fillStyle = '#b5b5b5';
+    ctx.fillRect(post.x + 6, post.y + 16, post.w - 12, 4);
+    ctx.fillRect(post.x + 6, post.y + 34, post.w - 12, 4);
+  }
+
+  // 星星
+  const pulse = 1 + Math.sin(world.time * 3) * 0.08;
+  ctx.fillStyle = world.wonSet.has('star') ? '#ffe98a' : '#ffd94d';
+  ctx.save();
+  ctx.translate(STAR.x, STAR.y);
+  ctx.rotate(Math.sin(world.time) * 0.1);
+  starPath(ctx, 0, 0, STAR.r * pulse, 0);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255, 190, 40, 0.7)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(STAR.x, STAR.y, STAR.r + 10 + Math.sin(world.time * 3) * 4, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // ---- 约束线 ----
+  for (const link of world.links) {
+    if (link.broken) continue;
+    const a = world.pts[link.a];
+    const b = world.pts[link.b];
+    if (!a || !b || a.dead || b.dead) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    if (link.kind === 'rope') {
+      ctx.strokeStyle = '#c9a06a';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+    } else if (link.kind === 'girder') {
+      const strain = Math.min(1, (link.strain || 0) / MAT.girder.snap);
+      ctx.strokeStyle = strain > 0.6 ? `rgb(${120 + strain * 135}, ${120 - strain * 60}, ${140 - strain * 80})` : '#5f7d95';
+      ctx.lineWidth = 7;
+      ctx.setLineDash([]);
+    } else {
+      const strain = Math.min(1, (link.strain || 0) / MAT.beam.snap);
+      const r = Math.floor(150 + strain * 105);
+      const g = Math.floor(110 - strain * 70);
+      ctx.strokeStyle = `rgb(${r}, ${g}, 55)`;
+      ctx.lineWidth = 6;
+      ctx.setLineDash([]);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // ---- 点 / 零件 ----
+  for (const p of world.pts) {
+    if (p.dead) continue;
+    if (p.kind === 'node') {
+      ctx.fillStyle = '#5b4636';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'wheel') {
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ddd';
+      ctx.lineWidth = 3;
+      const ang = p.x / p.r;
+      for (let i = 0; i < 3; i++) {
+        const a = ang + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.cos(a) * (p.r - 3), p.y + Math.sin(a) * (p.r - 3));
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ff5a3c';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'balloon') {
+      ctx.fillStyle = '#e84c6f';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 20, 25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(p.x - 7, p.y - 9, 6, 9, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8a5a2b';
+      ctx.fillRect(p.x - 5, p.y + 24, 10, 8);
+    } else if (p.kind === 'ball') {
+      ctx.fillStyle = '#4a4f55';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.arc(p.x - 6, p.y - 6, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'crate') {
+      ctx.fillStyle = '#b98a4e';
+      ctx.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+      ctx.strokeStyle = '#7a5a2e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+      ctx.beginPath();
+      ctx.moveTo(p.x - p.r, p.y - p.r);
+      ctx.lineTo(p.x + p.r, p.y + p.r);
+      ctx.moveTo(p.x + p.r, p.y - p.r);
+      ctx.lineTo(p.x - p.r, p.y + p.r);
+      ctx.stroke();
+    } else if (p.kind === 'bomb') {
+      ctx.fillStyle = '#222';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffb13d';
+      ctx.lineWidth = 2;
+      const flick = p.fuse !== null && p.fuse < 0.9 ? (Math.sin(world.time * 40) > 0 ? 6 : 2) : 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - p.r);
+      ctx.lineTo(p.x + 4, p.y - p.r - 8);
+      ctx.stroke();
+      ctx.fillStyle = '#ffdd55';
+      ctx.beginPath();
+      ctx.arc(p.x + 4, p.y - p.r - 9, flick, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'cart') {
+      ctx.fillStyle = '#2f7fc2';
+      roundRect(ctx, p.x - 26, p.y - 12, 52, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffd94d';
+      ctx.fillRect(p.x - 14, p.y - 20, 28, 9);
+    }
+  }
+
+  // ---- 粒子与闪光 ----
+  for (const pt of world.particles) {
+    ctx.globalAlpha = Math.max(0, pt.life / pt.max);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  }
+  ctx.globalAlpha = 1;
+  for (const f of world.flashes) {
+    ctx.globalAlpha = Math.max(0, f.life / f.max) * 0.8;
+    ctx.fillStyle = '#fff3b0';
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 90 * (1 - f.life / f.max) + 20, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // ---- 拖拽预览 ----
+  if (ui.drag) {
+    const { x0, y0, x1, y1, ok } = ui.drag;
+    ctx.strokeStyle = ok ? 'rgba(255,255,255,0.9)' : 'rgba(255,60,40,0.9)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    ctx.fillStyle = ok ? '#fff' : '#ff6a55';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`${Math.round(len)}`, (x0 + x1) / 2 + 8, (y0 + y1) / 2 - 8);
+  }
+
+  // ---- 工具栏 ----
+  ctx.fillStyle = 'rgba(20, 30, 45, 0.82)';
+  roundRect(ctx, 8, 8, VIEW_W - 16, BAR_H - 8, 10);
+  ctx.fill();
+  ctx.fillStyle = '#ffd94d';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('SKYWRIGHT', 20, 34);
+  ctx.fillStyle = '#cfe8ff';
+  ctx.font = '13px sans-serif';
+  ctx.fillText('天空工坊', 20, 52);
+  const lay = toolbarLayout();
+  TOOLS.forEach((tool, i) => {
+    const x = lay.x + i * lay.cell;
+    const active = ui.tool === i;
+    ctx.fillStyle = active ? '#ffd94d' : 'rgba(255,255,255,0.14)';
+    roundRect(ctx, x, lay.y, lay.cell - 6, lay.h, 8);
+    ctx.fill();
+    ctx.fillStyle = active ? '#222' : '#fff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(tool.label, x + (lay.cell - 6) / 2, lay.y + 21);
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = active ? '#444' : '#cfe8ff';
+    ctx.fillText(tool.key, x + (lay.cell - 6) / 2, lay.y + 38);
+    ctx.textAlign = 'left';
+  });
+
+  // ---- HUD（底部）----
+  ctx.fillStyle = 'rgba(20, 30, 45, 0.75)';
+  roundRect(ctx, 8, VIEW_H - 34, VIEW_W - 16, 26, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = '14px sans-serif';
+  const ch = world.challenge;
+  const challengeName = ['跨越深谷', '摘星塔', '自由沙盒'][ch] || '';
+  ctx.fillText(`目标：${challengeName}（Tab 切换）`, 20, VIEW_H - 16);
+  ctx.fillText(`分数 ${world.score}   ★ ${world.stars}/2   最佳 ${ui.best}`, 430, VIEW_H - 16);
+  ctx.fillText('空格 运行/暂停 · R 恢复搭建 · C 清空 · W 风 · M 静音', 760, VIEW_H - 16);
+
+  if (!ui.running && !ui.title) {
+    ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
+    roundRect(ctx, VIEW_W / 2 - 190, 84, 380, 34, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('已暂停 — 搭好后按空格或点 ▶ 运行', VIEW_W / 2, 106);
+    ctx.textAlign = 'left';
+  }
+  if (world.won) {
+    ctx.fillStyle = '#ffd94d';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('★ 过关！+100 分 ★', VIEW_W / 2, 215);
+    ctx.textAlign = 'left';
+  }
+
+  // ---- 标题屏 ----
+  if (ui.title) {
+    ctx.fillStyle = 'rgba(15, 25, 40, 0.55)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = '#ffd94d';
+    ctx.font = 'bold 64px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SKYWRIGHT', VIEW_W / 2, 250);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText('天空工坊 · 物理沙盒', VIEW_W / 2, 300);
+    ctx.font = '17px sans-serif';
+    ctx.fillStyle = '#d9ecff';
+    ctx.fillText('搭桥、吊车、炸桥——用木梁、钢梁、绳索、气球和炸药，把小车送过深谷，', VIEW_W / 2, 350);
+    ctx.fillText('或者搭一座塔，够到天上的星星。', VIEW_W / 2, 378);
+    ctx.fillStyle = '#ffd94d';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('点击任意处开始', VIEW_W / 2, 440);
+    ctx.textAlign = 'left';
+  }
+}

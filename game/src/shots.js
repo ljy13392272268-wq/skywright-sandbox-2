@@ -1,0 +1,112 @@
+// 摆拍：四张截图的定格场景。每个场景用 world 的公开方法搭出来，
+// 跑固定步数，停在画面最有张力的一刻。finish() 把摆拍中误触发的
+// 过关奖励扣掉，否则截图 HUD 上的星星和分数会对不上场景。
+
+import { STEP, STAR } from './config.js';
+
+export const SHOTS = ['cover', 'flight', 'tower', 'blast'];
+
+function finish(world) {
+  if (world.won) {
+    world.won = false;
+    world.wonSet.clear();
+    world.stars = Math.max(0, world.stars - 1);
+    world.score = Math.max(0, world.score - 100);
+  }
+}
+
+function runSteps(world, n) {
+  for (let i = 0; i < n; i++) world.step(STEP);
+}
+
+// 把小车抛起来：先挪位置，再把上一帧位置往下错一点，Verlet 就把它当成向上的速度。
+function launchCart(world, dx, dy, up) {
+  for (const i of world.cart) {
+    const p = world.pts[i];
+    if (!p || p.dead) continue;
+    world.placePoint(i, p.x + dx, p.y + dy);
+    p.py += up;
+  }
+}
+
+// 摆拍里小车的马达要关掉：否则塔场景里小车会自己开走，爆炸场景里
+// 小车会在引爆前开出画面。摆拍只关心画面，不关心玩法。
+function parkCart(world) {
+  for (const i of world.cart) {
+    const p = world.pts[i];
+    if (p) p.motor = false;
+  }
+}
+
+export function runShot(world, name) {
+  world.clearAll();
+  world.challenge = 0;
+  world.running = true;
+
+  if (name === 'cover') {
+    world.buildStarter();
+    world.addBall(520, 300);
+    world.addBall(640, 260);
+    world.addBall(740, 300);
+    launchCart(world, 110, -70, 10);
+    runSteps(world, 26);
+  } else if (name === 'flight') {
+    // 下垂的绳索桥 + 气球吊着小车飞越河面；绳索下垂浅一点、步数少一点，
+    // 否则绳结点沉到水底消失，桥就看不见了。
+    world.addRope(452, 560, 520, 588);
+    world.addRope(520, 588, 580, 600);
+    world.addRope(580, 600, 640, 604);
+    world.addRope(640, 604, 700, 600);
+    world.addRope(700, 600, 760, 588);
+    world.addRope(760, 588, 828, 560);
+    world.addBalloon(486, 400);
+    world.addBalloon(560, 380);
+    runSteps(world, 34);
+  } else if (name === 'tower') {
+    world.challenge = 1;
+    parkCart(world);
+    // 小车先挪到左墩旁边的地面上：塔基正好压在小车原来的位置上，
+    // 不挪开，车轮会和塔梁互相顶，慢慢把小车挤下石墩。
+    world.placePoint(world.cart[0], 380, 596);
+    world.placePoint(world.cart[1], 448, 596);
+    world.placePoint(world.cart[2], 414, 566);
+    // 左墩上 3 层木塔
+    const xs = [468, 502];
+    const ys = [560, 452, 344, 236];
+    for (const x of xs) {
+      for (let i = 0; i < ys.length - 1; i++) world.addBeam(x, ys[i], x, ys[i + 1]);
+    }
+    for (let i = 0; i < ys.length; i++) world.addBeam(xs[0], ys[i], xs[1], ys[i]);
+    world.addBeam(xs[0], ys[1], xs[1], ys[2]);
+    world.addBeam(xs[1], ys[1], xs[0], ys[2]);
+    world.addBeam(xs[0], ys[2], xs[1], ys[3]);
+    world.addBeam(xs[1], ys[2], xs[0], ys[3]);
+    // 气球吊木箱到星星旁
+    world.addCrate(600, 215);
+    world.addBalloon(612, 132);
+    runSteps(world, 20);
+  } else if (name === 'blast') {
+    parkCart(world);
+    // 小车挪到河对岸的草地上看爆炸（保持和出生时一样的相对位置，
+    // 否则车身连杆会被压变形，把车轮顶出去）；炸药放在桥左端——
+    // 炸在正中间会把桁架的每根斜撑都算进 150 破坏半径，整座桥一根不剩。
+    world.placePoint(world.cart[0], 900, 596);
+    world.placePoint(world.cart[1], 968, 596);
+    world.placePoint(world.cart[2], 934, 566);
+    world.buildStarter();
+    const bomb = world.pts.length;
+    world.addBomb(500, 545);
+    runSteps(world, 50);
+    const bp = world.pts[bomb];
+    if (bp && !bp.dead) world.detonate(bp.x, bp.y);
+    // 只跑 4 步：刚好拍到闪光和碎屑云，桥还没连锁垮塌完。
+    runSteps(world, 4);
+  } else {
+    world.buildStarter();
+    runSteps(world, 10);
+  }
+
+  finish(world);
+  world.running = false;
+  void STAR;
+}
