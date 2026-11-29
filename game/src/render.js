@@ -3,7 +3,7 @@
 // toolbarLayout 做点按判定，所以两边必须一致。
 
 import {
-  VIEW_W, VIEW_H, GROUND_Y, WATER_TOP, GAP, POSTS, STAR, TOOLS, BAR_H, MAT,
+  VIEW_W, VIEW_H, GROUND_Y, WATER_TOP, GAP, POSTS, STAR, TOOLS, BAR_H, MAT, CHALLENGES,
 } from './config.js';
 
 export function toolbarLayout() {
@@ -15,6 +15,11 @@ export function toolIndexAt(x, y) {
   if (y < lay.y || y > lay.y + lay.h) return -1;
   const i = Math.floor((x - lay.x) / lay.cell);
   return i >= 0 && i < lay.count ? i : -1;
+}
+
+// 运行/暂停按钮的位置：main.js 用同一个矩形做点按判定，两边必须一致。
+export function runButtonRect() {
+  return { x: 848, y: 84, w: 116, h: 36 };
 }
 
 function starPath(ctx, x, y, r, rot) {
@@ -99,6 +104,10 @@ export function draw(ctx, world, ui) {
   water.addColorStop(1, '#2a7fc2');
   ctx.fillStyle = water;
   ctx.fillRect(GAP.a, WATER_TOP, GAP.b - GAP.a, VIEW_H - WATER_TOP);
+  // 河岸：水面抬到 640 后，缺口两侧 620-640 画上土岸，不露天空
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(GAP.a, GROUND_Y, 10, WATER_TOP - GROUND_Y);
+  ctx.fillRect(GAP.b - 10, GROUND_Y, 10, WATER_TOP - GROUND_Y);
   ctx.fillStyle = 'rgba(255,255,255,0.5)';
   for (let i = 0; i < 3; i++) {
     const wx = GAP.a + 30 + i * 70 + Math.sin(world.time * 2 + i * 2) * 8;
@@ -261,6 +270,28 @@ export function draw(ctx, world, ui) {
   }
   ctx.globalAlpha = 1;
 
+  // ---- 新手提示：还没搭过任何东西时，画一条虚线示例梁 ----
+  // 只在跨越深谷关、未运行、还没搭过非小车结构时出现；
+  // 摆拍场景里已有结构，不会出现。
+  if (!ui.title && !ui.running && !ui.drag && world.challenge === 0) {
+    const built = world.links.some((l) => !world.cart.includes(l.a) && !world.cart.includes(l.b));
+    if (!built) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(452, 560);
+      ctx.lineTo(640, 560);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('拖拽画梁，端点落在石墩或地面上才会钉住', 700, 520);
+      ctx.textAlign = 'left';
+    }
+  }
+
   // ---- 拖拽预览 ----
   if (ui.drag) {
     const { x0, y0, x1, y1, ok } = ui.drag;
@@ -312,10 +343,24 @@ export function draw(ctx, world, ui) {
   ctx.fillStyle = '#fff';
   ctx.font = '14px sans-serif';
   const ch = world.challenge;
-  const challengeName = ['跨越深谷', '摘星塔', '自由沙盒'][ch] || '';
-  ctx.fillText(`目标：${challengeName}（Tab 切换）`, 20, VIEW_H - 16);
-  ctx.fillText(`分数 ${world.score}   ★ ${world.stars}/2   最佳 ${ui.best}`, 430, VIEW_H - 16);
-  ctx.fillText('空格 运行/暂停 · R 恢复搭建 · C 清空 · W 风 · M 静音', 760, VIEW_H - 16);
+  const chDef = CHALLENGES[ch];
+  const wonMark = chDef && world.wonSet.has(chDef.id) ? ' ✓已过' : '';
+  ctx.fillText(`目标：${chDef ? chDef.name : ''} — ${chDef ? chDef.goal : ''}${wonMark}`, 20, VIEW_H - 16);
+  ctx.fillText(`分数 ${world.score}   ★ ${world.stars}/2   最佳 ${ui.best}`, 560, VIEW_H - 16);
+  ctx.fillText('空格 运行/暂停 · R 恢复 · C 清空 · W 风 · M 静音 · Tab 切换', 830, VIEW_H - 16);
+
+  // ---- 运行/暂停按钮（真的能点，P0-5）----
+  if (!ui.title) {
+    const b = runButtonRect();
+    ctx.fillStyle = ui.running ? 'rgba(20, 30, 45, 0.8)' : '#ffd94d';
+    roundRect(ctx, b.x, b.y, b.w, b.h, 8);
+    ctx.fill();
+    ctx.fillStyle = ui.running ? '#fff' : '#222';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ui.running ? '⏸ 暂停' : '▶ 运行', b.x + b.w / 2, b.y + 23);
+    ctx.textAlign = 'left';
+  }
 
   if (!ui.running && !ui.title) {
     ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';

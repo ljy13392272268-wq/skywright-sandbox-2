@@ -19,16 +19,6 @@ function runSteps(world, n) {
   for (let i = 0; i < n; i++) world.step(STEP);
 }
 
-// 把小车抛起来：先挪位置，再把上一帧位置往下错一点，Verlet 就把它当成向上的速度。
-function launchCart(world, dx, dy, up) {
-  for (const i of world.cart) {
-    const p = world.pts[i];
-    if (!p || p.dead) continue;
-    world.placePoint(i, p.x + dx, p.y + dy);
-    p.py += up;
-  }
-}
-
 // 摆拍里小车的马达要关掉：否则塔场景里小车会自己开走，爆炸场景里
 // 小车会在引爆前开出画面。摆拍只关心画面，不关心玩法。
 function parkCart(world) {
@@ -44,12 +34,17 @@ export function runShot(world, name) {
   world.running = true;
 
   if (name === 'cover') {
+    // 小车停在桥面上、铁球落在草地上：之前小车悬空、铁球半空，
+    // 截图上看着像物理出 bug。
     world.buildStarter();
-    world.addBall(520, 300);
-    world.addBall(640, 260);
-    world.addBall(740, 300);
-    launchCart(world, 110, -70, 10);
-    runSteps(world, 26);
+    parkCart(world);
+    world.placePoint(world.cart[0], 452, 536);
+    world.placePoint(world.cart[1], 520, 536);
+    world.placePoint(world.cart[2], 486, 506);
+    world.addBall(300, 602);
+    world.addBall(380, 602);
+    world.addBall(950, 602);
+    runSteps(world, 10);
   } else if (name === 'flight') {
     // 下垂的绳索桥 + 气球吊着小车飞越河面；绳索下垂浅一点、步数少一点，
     // 否则绳结点沉到水底消失，桥就看不见了。
@@ -63,7 +58,7 @@ export function runShot(world, name) {
     world.addBalloon(560, 380);
     runSteps(world, 34);
   } else if (name === 'tower') {
-    world.challenge = 1;
+    world.setChallenge(1);
     parkCart(world);
     // 小车先挪到左墩旁边的地面上：塔基正好压在小车原来的位置上，
     // 不挪开，车轮会和塔梁互相顶，慢慢把小车挤下石墩。
@@ -81,9 +76,12 @@ export function runShot(world, name) {
     world.addBeam(xs[1], ys[1], xs[0], ys[2]);
     world.addBeam(xs[0], ys[2], xs[1], ys[3]);
     world.addBeam(xs[1], ys[2], xs[0], ys[3]);
-    // 气球吊木箱到星星旁
-    world.addCrate(600, 215);
-    world.addBalloon(612, 132);
+    // 桅杆：从塔顶斜伸到星星旁——这才是摘星的正解。
+    // 气球吊木箱是判定漏洞，已封：碰星的点必须连回地面。
+    world.addBeam(502, 236, 580, 190);
+    world.addBeam(468, 236, 580, 190);
+    world.addBeam(580, 190, 610, 155);
+    world.addBeam(502, 236, 610, 155);
     runSteps(world, 20);
   } else if (name === 'blast') {
     parkCart(world);

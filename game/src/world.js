@@ -54,11 +54,17 @@ export function createWorld(seed = 7) {
     return best;
   }
 
-  function place(x, y, opts = {}) {
-    const hit = nearestPoint(x, y, SNAP);
-    if (hit >= 0) return hit;
-    const pin = opts.pin ?? pinnedSpot(x, y);
-    const p = makePoint(x, y, { ...opts, pin });
+  function placeNode(x, y) {
+    let best = -1;
+    let bestD = SNAP;
+    w.pts.forEach((p, i) => {
+      if (p.dead || p.kind !== 'node') return;
+      const d = dist(x, y, p.x, p.y);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    if (best >= 0) return best;
+    const pin = pinnedSpot(x, y);
+    const p = makePoint(x, y, { pin });
     w.pts.push(p);
     return w.pts.length - 1;
   }
@@ -75,14 +81,14 @@ export function createWorld(seed = 7) {
       x1 = x0 + dx; y1 = y0 + dy;
       len = mat.max;
     }
-    const a = place(x0, y0);
-    const b = place(x1, y1);
+    const a = placeNode(x0, y0);
+    const b = placeNode(x1, y1);
     if (a === b) return null;
     // 同一对点之间不重复建线
     for (const l of w.links) {
       if (!l.broken && ((l.a === a && l.b === b) || (l.a === b && l.b === a))) return null;
     }
-    const link = { a, b, rest: len, kind, broken: false, strain: 0 };
+    const link = { a, b, rest: len, kind, broken: false, strain: 0, scored: true };
     w.links.push(link);
     w.score += mat.score;
     return link;
@@ -132,28 +138,39 @@ export function createWorld(seed = 7) {
   };
 
   w.eraseAt = (x, y) => {
-    const p = nearestPoint(x, y, 30);
-    if (p >= 0) {
-      w.pts[p].dead = true;
-      for (const l of w.links) {
-        if (l.a === p || l.b === p) l.broken = true;
-      }
-      w.burst(x, y, 8, '#9a8a7a');
-      return true;
-    }
+    // 先找最近的线：只断这一根线，节点留着，塔不会逐段塌。
+    // 小车自己的连杆不拆，小车也拆不掉，跨谷关永远有解。
+    const inCart = (i) => w.cart.includes(i);
     let best = null;
-    let bestD = 22;
+    let bestD = 14;
     for (const l of w.links) {
       if (l.broken) continue;
+      if (inCart(l.a) && inCart(l.b)) continue;
       const a = w.pts[l.a];
       const b = w.pts[l.b];
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      const d = dist(x, y, mx, my);
+      if (!a || !b || a.dead || b.dead) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 === 0 ? 0 : ((x - a.x) * dx + (y - a.y) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const d = dist(x, y, a.x + t * dx, a.y + t * dy);
       if (d < bestD) { bestD = d; best = l; }
     }
     if (best) {
       best.broken = true;
+      // 拆掉玩家搭的线，把它的分数退回去，不然搭了拆、拆了搭能刷分
+      if (best.scored) w.score = Math.max(0, w.score - (MAT[best.kind]?.score || 0));
+      w.burst(x, y, 8, '#9a8a7a');
+      return true;
+    }
+    const p = nearestPoint(x, y, 30);
+    if (p >= 0 && !inCart(p)) {
+      w.pts[p].dead = true;
+      w.score = Math.max(0, w.score - (SCORE[w.pts[p].kind] || 0));
+      for (const l of w.links) {
+        if (l.a === p || l.b === p) l.broken = true;
+      }
       w.burst(x, y, 8, '#9a8a7a');
       return true;
     }
@@ -180,7 +197,7 @@ export function createWorld(seed = 7) {
   // 桁架桥：桥面沿石墩顶 y=560，中间三段加三角桁架，本身很结实。
   w.buildStarter = () => {
     const deckX = [452, 520, 580, 640, 700, 760, 828];
-    const deck = deckX.map((x) => place(x, 560));
+    const deck = deckX.map((x) => placeNode(x, 560));
     for (let i = 0; i < deck.length - 1; i++) {
       const a = w.pts[deck[i]];
       const b = w.pts[deck[i + 1]];
@@ -188,7 +205,7 @@ export function createWorld(seed = 7) {
       w.links.push({ a: deck[i], b: deck[i + 1], rest, kind: 'beam', broken: false, strain: 0 });
     }
     const topX = [580, 640, 700];
-    const top = topX.map((x) => place(x, 496));
+    const top = topX.map((x) => placeNode(x, 496));
     for (let i = 0; i < top.length - 1; i++) {
       const a = w.pts[top[i]];
       const b = w.pts[top[i + 1]];
@@ -222,6 +239,7 @@ export function createWorld(seed = 7) {
 
   w.takeSnapshot = () => JSON.stringify({
     pts: w.pts, links: w.links, score: w.score, stars: w.stars, won: w.won,
+    wonSet: [...w.wonSet],
   });
 
   w.restoreSnapshot = (json) => {
@@ -231,6 +249,7 @@ export function createWorld(seed = 7) {
     w.score = s.score;
     w.stars = s.stars;
     w.won = s.won;
+    w.wonSet = new Set(s.wonSet || []);
     w.particles = [];
     w.flashes = [];
     // 恢复后小车的索引可能变了：按 kind 重新找
@@ -246,8 +265,25 @@ export function createWorld(seed = 7) {
     w.score = 0;
     w.stars = 0;
     w.won = false;
+    w.wonSet = new Set();
     w.cart = [];
     w.spawnCart();
+    // 摘星关里小车马达本来就是关的，清掉重建后也要保持关着
+    if (w.challenge === 1) {
+      for (const i of w.cart) { const p = w.pts[i]; if (p && p.kind === 'wheel') p.motor = false; }
+    }
+  };
+
+  // 切换挑战：摘星关关掉小车马达，否则它一跑就自己开进河里，
+  // 还会撞上建在出生点的塔。跨越/沙盒保持马达开着。
+  w.setChallenge = (i) => {
+    w.challenge = i;
+    w.won = false;
+    const motorOn = i !== 1;
+    for (const ci of w.cart) {
+      const p = w.pts[ci];
+      if (p && p.kind === 'wheel') p.motor = motorOn;
+    }
   };
 
   w.checkWin = () => {
@@ -260,8 +296,29 @@ export function createWorld(seed = 7) {
         return p && !p.dead && p.x > WIN_X && p.y < WIN_Y;
       });
     } else if (ch.id === 'star') {
-      done = w.pts.some((p) => {
-        if (p.dead || p.kind === 'balloon') return false;
+      // 碰星的点必须沿着没断的线一路连回钉在地面/石墩上的点：
+      // 气球吊木箱、抓取拖个孤立节点去碰星，都不算。
+      const adj = new Map();
+      for (const l of w.links) {
+        if (l.broken) continue;
+        if (!adj.has(l.a)) adj.set(l.a, []);
+        if (!adj.has(l.b)) adj.set(l.b, []);
+        adj.get(l.a).push(l.b);
+        adj.get(l.b).push(l.a);
+      }
+      const grounded = new Set();
+      const stack = [];
+      w.pts.forEach((p, i) => {
+        if (!p.dead && p.pin) { grounded.add(i); stack.push(i); }
+      });
+      while (stack.length) {
+        const i = stack.pop();
+        for (const j of adj.get(i) || []) {
+          if (!grounded.has(j)) { grounded.add(j); stack.push(j); }
+        }
+      }
+      done = w.pts.some((p, i) => {
+        if (p.dead || p.kind === 'balloon' || !grounded.has(i)) return false;
         return dist(p.x, p.y, STAR.x, STAR.y) < STAR.r + 12;
       });
     }
@@ -273,6 +330,8 @@ export function createWorld(seed = 7) {
       w.flash(STAR.x, STAR.y);
       w.burst(STAR.x, STAR.y, 40, '#ffd94d');
       w.onSound?.('win');
+      // 过关就停住：不然小车会继续往前冲，从 60px 高的石墩上翻下去。
+      w.running = false;
     }
     return done;
   };
@@ -314,7 +373,8 @@ export function createWorld(seed = 7) {
 
   w.placePoint = (idx, x, y) => {
     const p = w.pts[idx];
-    if (p) movePoint(p, x, y);
+    // 钉住的点拖不动：抓取不能把梁的端点从石墩/地面上拽走。
+    if (p && !p.pin) movePoint(p, x, y);
   };
 
   w.detonate = (x, y) => {

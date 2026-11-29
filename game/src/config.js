@@ -8,7 +8,7 @@ export const GRAV = 1500;
 
 // 地形
 export const GROUND_Y = 620;
-export const WATER_TOP = 668;
+export const WATER_TOP = 640;
 export const SINK_Y = 740;
 export const GAP = { a: 520, b: 760 };
 export const POSTS = [
@@ -42,8 +42,9 @@ export const TOOLS = [
 ];
 
 // 材料：最大长度、最小长度、断裂应变。
+// 木梁最长 200：深谷墩距 240，一根梁跨不过去，必须两段搭。
 export const MAT = {
-  beam: { max: 260, min: 24, snap: 0.14, score: 2 },
+  beam: { max: 200, min: 24, snap: 0.14, score: 2 },
   girder: { max: 220, min: 24, snap: 0.30, score: 2 },
   rope: { max: 320, min: 24, snap: 0.45, score: 2 },
 };
@@ -61,7 +62,7 @@ export const SCORE = {
 };
 
 export const CHALLENGES = [
-  { id: 'cross', name: '跨越深谷', goal: '把小车开到对岸（x > 850）' },
-  { id: 'star', name: '摘星塔', goal: '搭一座塔，碰到天上的星星（气球不算）' },
+  { id: 'cross', name: '跨越深谷', goal: '把小车开到对岸' },
+  { id: 'star', name: '摘星塔', goal: '搭塔碰到星星（气球不算）' },
   { id: 'free', name: '自由沙盒', goal: '随便搭，随便炸' },
 ];

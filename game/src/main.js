@@ -3,7 +3,7 @@
 
 import { STEP, VIEW_W, VIEW_H, BEST_KEY, TOOLS, MAT } from './config.js';
 import { createWorld } from './world.js';
-import { draw, toolIndexAt } from './render.js';
+import { draw, toolIndexAt, runButtonRect } from './render.js';
 import { wireInput } from './input.js';
 import { createSfx } from './sound.js';
 import { runShot } from './shots.js';
@@ -63,6 +63,14 @@ wireInput(canvas, {
       sfx.click();
       return;
     }
+    // 真的运行/暂停按钮：不用键盘也能点（P0-5，画布里画的，不是文案）
+    const rb = runButtonRect();
+    if (p.x >= rb.x && p.x <= rb.x + rb.w && p.y >= rb.y && p.y <= rb.y + rb.h) {
+      if (world.running) pauseRun();
+      else startRun();
+      sfx.click();
+      return;
+    }
     const kind = toolKind();
     if (kind === 'beam' || kind === 'girder' || kind === 'rope') {
       drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
@@ -70,7 +78,7 @@ wireInput(canvas, {
       let bestIdx = -1;
       let bestD = 40;
       world.pts.forEach((pt, i) => {
-        if (pt.dead) return;
+        if (pt.dead || pt.pin) return;
         const d = Math.hypot(pt.x - p.x, pt.y - p.y);
         if (d < bestD) { bestD = d; bestIdx = i; }
       });
@@ -99,7 +107,17 @@ wireInput(canvas, {
       drag.x1 = p.x;
       drag.y1 = p.y;
     }
-    if (grabIdx >= 0) world.placePoint(grabIdx, p.x, p.y);
+    if (grabIdx >= 0) {
+      const pt = world.pts[grabIdx];
+      if (pt && !pt.pin) {
+        // 每步最多拖 24px：一拽几百像素会把梁生生扯断
+        const dx = p.x - pt.x;
+        const dy = p.y - pt.y;
+        const d = Math.hypot(dx, dy);
+        const k = d > 24 ? 24 / d : 1;
+        world.placePoint(grabIdx, pt.x + dx * k, pt.y + dy * k);
+      }
+    }
   },
   up(p) {
     if (drag) {
@@ -138,8 +156,7 @@ wireInput(canvas, {
     } else if (key === 'm' || key === 'M') {
       sfx.muted = !sfx.muted;
     } else if (key === 'Tab') {
-      world.challenge = (world.challenge + 1) % 3;
-      world.won = false;
+      world.setChallenge((world.challenge + 1) % 3);
     } else {
       const i = TOOLS.findIndex((t) => t.key === key);
       if (i >= 0) tool = i;
@@ -150,11 +167,23 @@ wireInput(canvas, {
 function dragPreview() {
   if (!drag) return null;
   const kind = toolKind();
-  const len = Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0);
-  return {
-    x0: drag.x0, y0: drag.y0, x1: drag.x1, y1: drag.y1,
-    ok: len >= MAT[kind].min,
-  };
+  const mat = MAT[kind];
+  if (!mat) return null;
+  const dx = drag.x1 - drag.x0;
+  const dy = drag.y1 - drag.y0;
+  const len = Math.hypot(dx, dy);
+  // 超长时预览截到最大长度并变红：和真正落下的梁一致，
+  // 不再出现“画出来 240、落下来 200”的错觉。
+  let x1 = drag.x1;
+  let y1 = drag.y1;
+  let ok = len >= mat.min;
+  if (len > mat.max) {
+    const k = mat.max / len;
+    x1 = drag.x0 + dx * k;
+    y1 = drag.y0 + dy * k;
+    ok = false;
+  }
+  return { x0: drag.x0, y0: drag.y0, x1, y1, ok };
 }
 
 // ---- 摆拍模式：搭好场景、渲染两次，然后报 __shotReady ----
