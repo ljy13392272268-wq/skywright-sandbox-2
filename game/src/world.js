@@ -6,6 +6,16 @@ function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+// 点到线段的距离：放梁时判断梁有没有穿过小车用。
+function segDist(px, py, x0, y0, x1, y1) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 === 0 ? 0 : ((px - x0) * dx + (py - y0) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+}
+
 function createWorld(seed = 7) {
   const w = {
     pts: [],
@@ -25,6 +35,7 @@ function createWorld(seed = 7) {
     rng: makeRng(seed),
     cart: [],
     snap: null,
+    lastPlaceBlocked: null,
     onSound: null,
   };
 
@@ -65,6 +76,7 @@ function createWorld(seed = 7) {
 
   function addLink(kind, x0, y0, x1, y1) {
     const mat = MAT[kind];
+    w.lastPlaceBlocked = null;
     let dx = x1 - x0;
     let dy = y1 - y0;
     let len = Math.hypot(dx, dy);
@@ -75,6 +87,17 @@ function createWorld(seed = 7) {
       x1 = x0 + dx; y1 = y0 + dy;
       len = mat.max;
     }
+    // 梁不能穿过小车：梁穿过轮心时，每帧 26px 的碰撞顶出会被车连杆
+    // 转成整车速度，33 帧就把残骸弹过河。轮心半个半径以内不许画线；
+    // 桥面梁是贴着轮底走的（距轮心 24px），搭桥不受影响。
+    for (const ci of w.cart) {
+      const p = w.pts[ci];
+      if (!p || p.dead) continue;
+      if (segDist(p.x, p.y, x0, y0, x1, y1) < p.r * 0.5) {
+        w.lastPlaceBlocked = 'cart';
+        return null;
+      }
+    }
     const a = placeNode(x0, y0);
     const b = placeNode(x1, y1);
     if (a === b) return null;
@@ -82,7 +105,10 @@ function createWorld(seed = 7) {
     for (const l of w.links) {
       if (!l.broken && ((l.a === a && l.b === b) || (l.a === b && l.b === a))) return null;
     }
-    const link = { a, b, rest: len, kind, broken: false, strain: 0, scored: true };
+    // 静长按吸附后的实际端点距离算：placeNode 会把端点吸到已有节点上，
+    // 按画的距离算静长会自带预应变（67.3 对 90.7，34.8%），第一帧就自断。
+    const rest = dist(w.pts[a].x, w.pts[a].y, w.pts[b].x, w.pts[b].y);
+    const link = { a, b, rest, kind, broken: false, strain: 0, scored: true };
     w.links.push(link);
     w.score += mat.score;
     return link;
@@ -348,13 +374,22 @@ function createWorld(seed = 7) {
     // 挪之前先看落点：塔还立在墩顶上就先清掉建筑，不然小车搬进塔基里一运行就散架。
     const body = w.pts[w.cart[2]];
     let cleared = false;
+    // 沉河死掉的小车：复活并直接放回本关的出生点，否则死车卡在河里，
+    // 按空格只显示“运行中”不动、按 R 也没反应（快照已清空），只能按 C。
+    const cartDead = w.cart.some((ci) => w.pts[ci] && w.pts[ci].dead);
+    if (cartDead) {
+      for (const ci of w.cart) {
+        const p = w.pts[ci];
+        if (p) { p.dead = false; p.splashed = false; p.px = p.x; p.py = p.y; }
+      }
+    }
     if (body) {
-      if (i === 1 && Math.hypot(body.x - CART.x, body.y - (CART.y - 30)) < 60) {
+      if (i === 1 && (cartDead || Math.hypot(body.x - CART.x, body.y - (CART.y - 30)) < 60)) {
         if (landingBlocked([[380, 596, 24], [448, 596, 24], [414, 566, 14]])) { w.clearBuildings(); cleared = true; }
         w.placePoint(w.cart[0], 380, 596);
         w.placePoint(w.cart[1], 448, 596);
         w.placePoint(w.cart[2], 414, 566);
-      } else if (i !== 1 && Math.hypot(body.x - 414, body.y - 566) < 60) {
+      } else if (i !== 1 && (cartDead || Math.hypot(body.x - 414, body.y - 566) < 60)) {
         if (landingBlocked([[CART.x - 34, CART.y, 24], [CART.x + 34, CART.y, 24], [CART.x, CART.y - 30, 14]])) { w.clearBuildings(); cleared = true; }
         w.placePoint(w.cart[0], CART.x - 34, CART.y);
         w.placePoint(w.cart[1], CART.x + 34, CART.y);
@@ -380,8 +415,27 @@ function createWorld(seed = 7) {
       // 碰星的点必须是结构节点，沿着没断的木梁/钢梁一路连回钉在地面/
       // 石墩上的节点：炸药是 pin 但不是节点，不算根；绳索不算路；
       // 气球、车轮、木箱都不是节点，碰星也不算。
-      // 还要在星星半径内连续保持 30 帧（0.5 秒）：首帧定格、绳索吊上去
-      // 的结构撑不到 0.5 秒，塌了就清零重数。
+      // 还要在星星半径内连续保持 36 帧（0.6 秒）：首帧定格、绳索吊上去
+      // 的结构撑不到 0.6 秒，塌了就清零重数。
+      // 气球吊着的结构不算接地：先算出所有被气球系住的点（从气球出发，
+      // 沿没断的线一路连过去的点），接地 BFS 不经过这些点。气球把梁链
+      // 托住、判定却算“连通到地锚”的作弊就失效了；没吊气球的真塔不受影响。
+      const balloonHeld = new Set();
+      const bstack = [];
+      w.pts.forEach((p, i) => {
+        if (!p.dead && p.kind === 'balloon') { balloonHeld.add(i); bstack.push(i); }
+      });
+      while (bstack.length) {
+        const i = bstack.pop();
+        for (const l of w.links) {
+          if (l.broken) continue;
+          let j = -1;
+          if (l.a === i) j = l.b;
+          else if (l.b === i) j = l.a;
+          else continue;
+          if (!balloonHeld.has(j)) { balloonHeld.add(j); bstack.push(j); }
+        }
+      }
       const adj = new Map();
       for (const l of w.links) {
         if (l.broken || (l.kind !== 'beam' && l.kind !== 'girder')) continue;
@@ -393,12 +447,12 @@ function createWorld(seed = 7) {
       const grounded = new Set();
       const stack = [];
       w.pts.forEach((p, i) => {
-        if (!p.dead && p.pin && p.kind === 'node') { grounded.add(i); stack.push(i); }
+        if (!p.dead && p.pin && p.kind === 'node' && !balloonHeld.has(i)) { grounded.add(i); stack.push(i); }
       });
       while (stack.length) {
         const i = stack.pop();
         for (const j of adj.get(i) || []) {
-          if (!grounded.has(j)) { grounded.add(j); stack.push(j); }
+          if (!grounded.has(j) && !balloonHeld.has(j)) { grounded.add(j); stack.push(j); }
         }
       }
       const touch = w.pts.some((p, i) => {

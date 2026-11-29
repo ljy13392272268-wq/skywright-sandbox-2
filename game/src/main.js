@@ -181,6 +181,7 @@ wireInput(canvas, {
         if (kind === 'beam') world.addBeam(drag.x0, drag.y0, p.x, p.y);
         else if (kind === 'girder') world.addGirder(drag.x0, drag.y0, p.x, p.y);
         else world.addRope(drag.x0, drag.y0, p.x, p.y);
+        if (world.lastPlaceBlocked === 'cart') setStatus('梁不能穿过小车');
         dirty = true;
         sfx.click();
       }
