@@ -182,7 +182,9 @@ function createWorld(seed = 7) {
     w.pts.push(makePoint(CART.x, CART.y - 30, { m: 6, r: 14, kind: 'cart' }));
     const beam = (a, b) => {
       const rest = dist(w.pts[a].x, w.pts[a].y, w.pts[b].x, w.pts[b].y);
-      w.links.push({ a, b, rest, kind: 'beam', broken: false, strain: 0 });
+      // 小车连杆不断裂应变 CART_SNAP（100，基本拉不断）：小车是刚性车体，
+      // 连杆只会被炸药炸断。0.3 不够：气球持续吊着车身，迟早拉到 30% 扯断。
+      w.links.push({ a, b, rest, kind: 'beam', broken: false, strain: 0, snap: CART_SNAP });
     };
     beam(wl, body);
     beam(wl + 1, body);
@@ -192,6 +194,8 @@ function createWorld(seed = 7) {
   };
 
   // 桁架桥：桥面沿石墩顶 y=560，中间三段加三角桁架，本身很结实。
+  // 用钢梁不用木梁：木梁断裂应变 0.14，桥面被小车压得下挠 11px 就把竖撑
+  // 拉到 17% 扯断，封面第一帧就断线；钢梁 0.30 才站得住。
   w.buildStarter = () => {
     const deckX = [452, 520, 580, 640, 700, 760, 828];
     const deck = deckX.map((x) => placeNode(x, 560));
@@ -199,20 +203,20 @@ function createWorld(seed = 7) {
       const a = w.pts[deck[i]];
       const b = w.pts[deck[i + 1]];
       const rest = dist(a.x, a.y, b.x, b.y);
-      w.links.push({ a: deck[i], b: deck[i + 1], rest, kind: 'beam', broken: false, strain: 0 });
+      w.links.push({ a: deck[i], b: deck[i + 1], rest, kind: 'girder', broken: false, strain: 0 });
     }
     const topX = [580, 640, 700];
     const top = topX.map((x) => placeNode(x, 496));
     for (let i = 0; i < top.length - 1; i++) {
       const a = w.pts[top[i]];
       const b = w.pts[top[i + 1]];
-      w.links.push({ a: top[i], b: top[i + 1], rest: dist(a.x, a.y, b.x, b.y), kind: 'beam', broken: false, strain: 0 });
+      w.links.push({ a: top[i], b: top[i + 1], rest: dist(a.x, a.y, b.x, b.y), kind: 'girder', broken: false, strain: 0 });
     }
     const diag = [[1, 0], [2, 0], [2, 1], [3, 1], [3, 2], [4, 2]];
     for (const [di, ti] of diag) {
       const a = w.pts[deck[di]];
       const b = w.pts[top[ti]];
-      w.links.push({ a: deck[di], b: top[ti], rest: dist(a.x, a.y, b.x, b.y), kind: 'beam', broken: false, strain: 0 });
+      w.links.push({ a: deck[di], b: top[ti], rest: dist(a.x, a.y, b.x, b.y), kind: 'girder', broken: false, strain: 0 });
     }
   };
 
@@ -278,8 +282,58 @@ function createWorld(seed = 7) {
     }
   };
 
+  // 只清玩家搭的建筑（小车和它自己的三根连杆留着），分数按拆除的规则退回去。
+  // 切关时落点被建筑挡住就用它：不然小车会被搬进塔基里，一运行就散架。
+  w.clearBuildings = () => {
+    let refund = 0;
+    for (const l of w.links) {
+      if (l.broken) continue;
+      if (w.cart.includes(l.a) && w.cart.includes(l.b)) continue;
+      if (l.scored) refund += MAT[l.kind]?.score || 0;
+    }
+    for (let i = 0; i < w.pts.length; i++) {
+      const p = w.pts[i];
+      if (p.dead || w.cart.includes(i)) continue;
+      refund += SCORE[p.kind] || 0;
+      p.dead = true;
+    }
+    // 只留小车自己的三根连杆；系在小车上的气球绳也拆掉（绳那头是气球，不是小车）。
+    w.links = w.links.filter((l) => w.cart.includes(l.a) && w.cart.includes(l.b));
+    w.score = Math.max(0, w.score - refund);
+    w.starTouch = 0;
+    return refund;
+  };
+
+  // 切关落点检测：小车要挪到的三个位置（两轮 r=24 + 车身 r=14）有没有建筑挡着。
+  // 结构节点不参与碰撞，跳过；只看真的会顶住小车的梁（梁穿进轮子身体里才算挡）
+  // 和实心零件（车轮、气球、铁球、木箱、炸药）。
+  function landingBlocked(positions) {
+    for (const [x, y, r] of positions) {
+      for (let i = 0; i < w.pts.length; i++) {
+        const p = w.pts[i];
+        if (p.dead || p.kind === 'node' || w.cart.includes(i)) continue;
+        if (Math.hypot(p.x - x, p.y - y) < r + p.r + 4) return true;
+      }
+      for (const l of w.links) {
+        if (l.broken) continue;
+        if (w.cart.includes(l.a) && w.cart.includes(l.b)) continue;
+        const a = w.pts[l.a];
+        const b = w.pts[l.b];
+        if (!a || !b || a.dead || b.dead) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        let t = len2 === 0 ? 0 : ((x - a.x) * dx + (y - a.y) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+        if (Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)) < r) return true;
+      }
+    }
+    return false;
+  }
+
   // 切换挑战：摘星关关掉小车马达，否则它一跑就自己开进河里，
   // 还会撞上建在出生点的塔。跨越/沙盒保持马达开着。
+  // 返回 true 表示落点被建筑挡住、已清空建筑再挪车（main.js 用它改状态栏文案）。
   w.setChallenge = (i) => {
     w.challenge = i;
     w.won = false;
@@ -291,18 +345,23 @@ function createWorld(seed = 7) {
     }
     // 摘星关的小车挪到左墩旁的地面上（塔基在左墩上，别占着）；
     // 切回来时再挪回墩顶。只在小车还在原位时挪——玩家自己开走的车不动。
+    // 挪之前先看落点：塔还立在墩顶上就先清掉建筑，不然小车搬进塔基里一运行就散架。
     const body = w.pts[w.cart[2]];
+    let cleared = false;
     if (body) {
       if (i === 1 && Math.hypot(body.x - CART.x, body.y - (CART.y - 30)) < 60) {
+        if (landingBlocked([[380, 596, 24], [448, 596, 24], [414, 566, 14]])) { w.clearBuildings(); cleared = true; }
         w.placePoint(w.cart[0], 380, 596);
         w.placePoint(w.cart[1], 448, 596);
         w.placePoint(w.cart[2], 414, 566);
       } else if (i !== 1 && Math.hypot(body.x - 414, body.y - 566) < 60) {
+        if (landingBlocked([[CART.x - 34, CART.y, 24], [CART.x + 34, CART.y, 24], [CART.x, CART.y - 30, 14]])) { w.clearBuildings(); cleared = true; }
         w.placePoint(w.cart[0], CART.x - 34, CART.y);
         w.placePoint(w.cart[1], CART.x + 34, CART.y);
         w.placePoint(w.cart[2], CART.x, CART.y - 30);
       }
     }
+    return cleared;
   };
 
   w.checkWin = () => {
@@ -310,11 +369,12 @@ function createWorld(seed = 7) {
     if (w.wonSet.has(ch.id)) return false;
     let done = false;
     if (ch.id === 'cross') {
-      // 三个点（车身 + 两个车轮）都活着、都到了对岸，才算开过去：
-      // 只拖一个车身过去不算，车轮散架了也不算。
+      // 三个点（车身 + 两个车轮）都活着、都在画面里（y > 0）、都到了对岸，
+      // 才算开过去：只拖一个车身过去不算，车轮散架了也不算，气球把车吊到
+      // 画布顶外也不算——之前没有 y 下限，6 只气球能把车吊到 y=-209 判赢。
       done = w.cart.length === 3 && w.cart.every((i) => {
         const p = w.pts[i];
-        return p && !p.dead && p.x > WIN_X && p.y < WIN_Y;
+        return p && !p.dead && p.x > WIN_X && p.y < WIN_Y && p.y > 0;
       });
     } else if (ch.id === 'star') {
       // 碰星的点必须是结构节点，沿着没断的木梁/钢梁一路连回钉在地面/

@@ -51,6 +51,12 @@ function integrate(pts, dt, ctx) {
     p.px = p.x; p.py = p.y;
     p.x += vx + p.ax * dt2;
     p.y += vy + p.ay * dt2;
+    // 气球上升限速：不限速，气球一秒就冲到几百 px/s，绳子绷紧的瞬间
+    // 把系着的车身连杆生生扯断。只限上升，不管下降。
+    if (p.lift) {
+      const maxUp = BALLOON_MAX_RISE * dt;
+      if (p.y - p.py < -maxUp) p.y = p.py - maxUp;
+    }
   }
 }
 
@@ -67,7 +73,9 @@ function solveLinks(pts, links, events) {
       const strain = Math.abs(dist - link.rest) / link.rest;
       // 绳索只在拉伸时受力，不抗压。
       if (link.kind === 'rope' && dist < link.rest) continue;
-      if (iter === 0 && strain > MAT[link.kind].snap) {
+      // 小车自己的连杆用 link.snap（CART_SNAP，基本拉不断），其余线按材料的断裂应变算。
+      const snap = link.snap ?? MAT[link.kind].snap;
+      if (iter === 0 && strain > snap) {
         link.broken = true;
         events.push({ type: 'break', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, kind: link.kind });
         continue;
@@ -101,6 +109,8 @@ function collide(pts, links, events) {
     // 左右墙
     if (p.x < p.r) { p.x = p.r; }
     if (p.x > 1280 - p.r) { p.x = 1280 - p.r; }
+    // 气球天花板：气球升到画布顶就停住，系着的小车也不会被吊出画面。
+    if (p.lift && p.y < BALLOON_CEIL_Y) { p.y = BALLOON_CEIL_Y; p.py = BALLOON_CEIL_Y; }
     // 河水：阻力 + 入水事件；沉到底就消失
     if (p.x > GAP.a && p.x < GAP.b && p.y > WATER_TOP) {
       p.px = p.x - (p.x - p.px) * 0.9;
@@ -155,14 +165,12 @@ function collide(pts, links, events) {
       }
     }
   }
-  // 圆与非绳索线段：把梁当成有厚度的直线来碰，而不是胶囊。胶囊的端点
-  // 法向是斜的，车轮从石墩滚上梁头时会被斜法向顶住、向前速度也被
-  // 当成“撞进梁面”清掉，永远开不过第一个接头。用梁的垂线做法向，
-  // 车轮只需抬高几像素就能滚上去。
+  // 圆与线段：把梁和绳索都当成有厚度的直线来碰。绳索桥以前是画出来的
+  // 摆设，车轮直接穿过去掉进水里；现在绳子也能托住车轮，绳桥能走了。
   for (const p of pts) {
     if (p.dead || p.r <= 0 || p.kind === 'node') continue;
     for (const link of links) {
-      if (link.broken || link.kind === 'rope') continue;
+      if (link.broken) continue;
       const a = pts[link.a];
       const b = pts[link.b];
       if (!a || !b || a.dead || b.dead) continue;

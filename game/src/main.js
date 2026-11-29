@@ -25,6 +25,10 @@ let tool = 0;
 let drag = null;
 let grabIdx = -1;
 let snapshot = null;
+// 脏标记：上次拍快照之后搭的东西改过没有。只在改过之后才重拍快照——
+// 赢完直接按空格再按 R，本该回到跑前搭建；以前每次 startRun 都重拍，
+// R 恢复的是已过关的状态，车还在对岸。
+let dirty = true;
 let best = Number(localStorage.getItem(BEST_KEY) || 0);
 let frames = 0;
 
@@ -38,7 +42,10 @@ function toolKind() {
 
 function startRun() {
   if (world.running) return;
-  snapshot = world.takeSnapshot();
+  if (dirty || !snapshot) {
+    snapshot = world.takeSnapshot();
+    dirty = false;
+  }
   world.running = true;
   setStatus('运行中');
 }
@@ -78,9 +85,10 @@ wireInput(canvas, {
     }
     if (inRect(challengeButtonRect())) {
       world.running = false;
-      world.setChallenge((world.challenge + 1) % 3);
+      const cleared = world.setChallenge((world.challenge + 1) % 3);
       snapshot = null;
-      setStatus('开始搭建');
+      dirty = true;
+      setStatus(cleared ? '落点被建筑挡住，已清空建筑' : '开始搭建');
       sfx.click();
       return;
     }
@@ -88,6 +96,7 @@ wireInput(canvas, {
       if (snapshot) {
         world.restoreSnapshot(snapshot);
         world.running = false;
+        dirty = false;
         setStatus('已恢复跑前搭建');
       }
       sfx.click();
@@ -96,6 +105,7 @@ wireInput(canvas, {
     if (inRect(clearButtonRect())) {
       world.clearAll();
       snapshot = null;
+      dirty = true;
       world.running = false;
       setStatus('已清空');
       sfx.click();
@@ -122,20 +132,26 @@ wireInput(canvas, {
       grabIdx = bestIdx;
     } else if (kind === 'erase') {
       world.eraseAt(p.x, p.y);
+      dirty = true;
     } else if (kind === 'wheel') {
       world.addWheel(p.x, p.y);
+      dirty = true;
       sfx.pop();
     } else if (kind === 'balloon') {
       world.addBalloon(p.x, p.y);
+      dirty = true;
       sfx.pop();
     } else if (kind === 'ball') {
       world.addBall(p.x, p.y);
+      dirty = true;
       sfx.thud();
     } else if (kind === 'crate') {
       world.addCrate(p.x, p.y);
+      dirty = true;
       sfx.thud();
     } else if (kind === 'bomb') {
       world.addBomb(p.x, p.y);
+      dirty = true;
       sfx.click();
     }
   },
@@ -153,6 +169,7 @@ wireInput(canvas, {
         const d = Math.hypot(dx, dy);
         const k = d > 24 ? 24 / d : 1;
         world.placePoint(grabIdx, pt.x + dx * k, pt.y + dy * k);
+        dirty = true;
       }
     }
   },
@@ -164,6 +181,7 @@ wireInput(canvas, {
         if (kind === 'beam') world.addBeam(drag.x0, drag.y0, p.x, p.y);
         else if (kind === 'girder') world.addGirder(drag.x0, drag.y0, p.x, p.y);
         else world.addRope(drag.x0, drag.y0, p.x, p.y);
+        dirty = true;
         sfx.click();
       }
       drag = null;
@@ -182,11 +200,13 @@ wireInput(canvas, {
       if (snapshot) {
         world.restoreSnapshot(snapshot);
         world.running = false;
+        dirty = false;
         setStatus('已恢复跑前搭建');
       }
     } else if (key === 'c' || key === 'C') {
       world.clearAll();
       snapshot = null;
+      dirty = true;
       world.running = false;
       setStatus('已清空');
     } else if (key === 'w' || key === 'W') {
@@ -194,7 +214,12 @@ wireInput(canvas, {
     } else if (key === 'm' || key === 'M') {
       sfx.muted = !sfx.muted;
     } else if (key === 'Tab') {
-      world.setChallenge((world.challenge + 1) % 3);
+      // 和关卡按钮一致：停下、清快照、落点被挡就清建筑。
+      world.running = false;
+      const cleared = world.setChallenge((world.challenge + 1) % 3);
+      snapshot = null;
+      dirty = true;
+      setStatus(cleared ? '落点被建筑挡住，已清空建筑' : '开始搭建');
     } else {
       const i = TOOLS.findIndex((t) => t.key === key);
       if (i >= 0) tool = i;
@@ -268,6 +293,7 @@ function frame(now) {
     running: world.running,
     best,
     shot: !!shotName,
+    hasRun: snapshot !== null,
   });
   frames++;
   requestAnimationFrame(frame);

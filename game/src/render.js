@@ -26,9 +26,10 @@ function restoreButtonRect() {
 function clearButtonRect() {
   return { x: 824, y: 216, w: 140, h: 36 };
 }
-// 已暂停横幅的位置：点一下继续跑。
+// 已暂停横幅的位置：点一下继续跑。宽 360：380 会和右上角的 ▶ 运行按钮
+// 左右重叠 6px，点横幅右端会误触运行按钮。
 function pausedBannerRect() {
-  return { x: VIEW_W / 2 - 190, y: 84, w: 380, h: 34 };
+  return { x: VIEW_W / 2 - 180, y: 84, w: 360, h: 34 };
 }
 
 function starPath(ctx, x, y, r, rot) {
@@ -157,6 +158,15 @@ function draw(ctx, world, ui) {
   ctx.beginPath();
   ctx.arc(STAR.x, STAR.y, STAR.r + 10 + Math.sin(world.time * 3) * 4, 0, Math.PI * 2);
   ctx.stroke();
+  // 摘星判定圈：碰星按星心 42px（星星视觉半径 30 + 12）算，桅杆尖离星心
+  // 33px 看着在星星轮廓外却算碰到——把 42px 的圈画出来，判定就看得见了。
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.arc(STAR.x, STAR.y, STAR.r + 12, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
 
   // ---- 约束线 ----
   for (const link of world.links) {
@@ -177,7 +187,9 @@ function draw(ctx, world, ui) {
       ctx.lineWidth = 7;
       ctx.setLineDash([]);
     } else {
-      const strain = Math.min(1, (link.strain || 0) / MAT.beam.snap);
+      // 小车连杆的断裂应变是 link.snap（0.3），不是木梁的 0.14：变色按它自己的算。
+      const snap = link.snap ?? MAT.beam.snap;
+      const strain = Math.min(1, (link.strain || 0) / snap);
       const r = Math.floor(150 + strain * 105);
       const g = Math.floor(110 - strain * 70);
       ctx.strokeStyle = `rgb(${r}, ${g}, 55)`;
@@ -288,12 +300,12 @@ function draw(ctx, world, ui) {
   }
   ctx.globalAlpha = 1;
 
-  // ---- 新手提示：还没搭过任何东西时，画虚线示例 ----
-  // 只在未运行、还没搭过非小车结构时出现；摆拍场景里已有结构，不会出现。
+  // ---- 新手提示：还没过关之前一直画虚线示例 ----
+  // 以前是“搭过任何东西就消失”，画错一根梁提示就永久没了；现在直到
+  // 首胜才消失，画错了擦掉重画，提示还在。摆拍场景不画（会盖住小车和桥面）。
   // 深色底板 + 深色虚线：白字白线压在浅色天空上看不清。
-  if (!ui.title && !ui.running && !ui.drag) {
-    const built = world.links.some((l) => !world.cart.includes(l.a) && !world.cart.includes(l.b));
-    if (!built && world.challenge === 0) {
+  if (!ui.title && !ui.running && !ui.drag && !ui.shot) {
+    if (!world.wonSet.has('cross') && world.challenge === 0) {
       ctx.strokeStyle = 'rgba(30, 58, 95, 0.85)';
       ctx.lineWidth = 3;
       ctx.setLineDash([10, 8]);
@@ -304,7 +316,7 @@ function draw(ctx, world, ui) {
       ctx.stroke();
       ctx.setLineDash([]);
       hintPlate(ctx, '拖拽画梁，端点落在石墩或地面上才会钉住', 700, 520);
-    } else if (!built && world.challenge === 1) {
+    } else if (!world.wonSet.has('star') && world.challenge === 1) {
       hintPlate(ctx, '气球不算：搭 3 层塔，再斜伸桅杆碰星星', 640, 520);
     }
   }
@@ -407,7 +419,9 @@ function draw(ctx, world, ui) {
   }
 
   // 已暂停横幅：摆拍时不画（挡住星星）；平时点一下继续跑。
-  if (!ui.running && !ui.title && !ui.shot) {
+  // 只在跑过至少一次之后才画：刚进游戏、一次都没跑过就写“已暂停”是错的，
+  // 那会儿还没什么可暂停的。
+  if (!ui.running && !ui.title && !ui.shot && ui.hasRun) {
     const pb = pausedBannerRect();
     ctx.fillStyle = 'rgba(20, 30, 45, 0.8)';
     roundRect(ctx, pb.x, pb.y, pb.w, pb.h, 8);
