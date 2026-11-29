@@ -130,9 +130,13 @@ function createWorld(seed = 7) {
     // 重力正好抵住，不会弹飞；桥面梁贴着轮底走（距轮心 24px =
     // 半径，相切）就是这种，下垂的绳桥也是这种。没有这个豁免，
     // 阈值提到 r+2 会把桥面梁和绳桥一起拦掉。
-    // 豁免要同时满足两条：推出方向基本朝上（横向分量 ≤40%），
-    // 且梁不是竖墙、向右不抬头（平梁和下坡梁是路，轮子压在上面；
-    // 竖梁是墙、上坡梁是坡，轮子开过去会撞上弹飞）。
+    // 豁免要同时满足三条：梁贴着轮面（d 接近轮半径，最多 0.5px
+    // 切入——第 7 轮 P0：没有 d 下界时，d=1/2/12 的梁都能放，
+    // 梁穿进轮子深处，推出方向再朝上也会把轮子顶飞）、推出方向
+    // 基本朝上（横向分量 ≤40%）、且梁是路不是坡（平梁和下坡梁
+    // 是路，轮子压在上面；竖梁是墙、上坡梁是坡——第 7 轮 P0 的
+    // d=23.9 上坡梁：轮子沿梁向右开，梁不断抬头切进轮子，照样
+    // 弹飞。向右不抬头的梁才是路）。
     for (const ci of w.cart) {
       const p = w.pts[ci];
       if (!p) continue;
@@ -141,6 +145,7 @@ function createWorld(seed = 7) {
         if (d < p.r + 2) return 'cart';
         continue;
       }
+      if (d < p.r - 0.5) return 'cart';
       const cx = ax + t * (bx - ax);
       const cy = ay + t * (by - ay);
       const vx = p.x - cx;
@@ -153,7 +158,7 @@ function createWorld(seed = 7) {
       // 侧面仍是一堵墙，轮子开过去照样撞上弹飞。
       if (Math.abs(bdx) >= 0.1 * blen && Math.abs(bdy) <= 0.5 * blen) {
         if (bdx < 0) { bdx = -bdx; bdy = -bdy; }
-        road = bdy >= -0.25 * blen;
+        road = bdy >= 0;
       }
       if (mostlyUp && road) continue;
       return 'cart';
@@ -322,9 +327,13 @@ function createWorld(seed = 7) {
     return w.cart;
   };
 
-  // 桁架桥：桥面沿石墩顶 y=560，中间三段加三角桁架，本身很结实。
-  // 用钢梁不用木梁：木梁断裂应变 0.14，桥面被小车压得下挠 11px 就把竖撑
-  // 拉到 17% 扯断，封面第一帧就断线；钢梁 0.30 才站得住。
+  // 封面桥：桥面沿石墩顶 y=560。用钢梁不用木梁：木梁断裂应变 0.14，
+  // 桥面被小车压得下挠 11px 就断线；钢梁 0.30 才站得住。
+  // 封面桥：只搭桥面，不搭桁架。第 7 轮 P0/P1 结论：上承式桁架在 2D
+  // 侧视图里天生不可通行——斜撑脚落在桥面上（(580,560)），车开过去
+  // 必然撞上；把桁架抬高也没用，脚还在车道上。封面只留 6 根桥面钢梁，
+  // 车能原样搭出来、开过去。想恢复桁架视觉得改下承式（桁架挂桥面下），
+  // 不在本轮做。
   w.buildStarter = () => {
     const deckX = [452, 520, 580, 640, 700, 760, 828];
     const deck = deckX.map((x) => placeNode(x, 560));
@@ -333,24 +342,6 @@ function createWorld(seed = 7) {
       const b = w.pts[deck[i + 1]];
       const rest = dist(a.x, a.y, b.x, b.y);
       w.links.push({ a: deck[i], b: deck[i + 1], rest, kind: 'girder', broken: false, strain: 0 });
-    }
-    // 桁架上弦右移一格：原来第一根斜撑 (520,560)->(580,496) 距默认右轮心
-    // 只有 16.41px，玩家手搭会被“不能穿过小车”拦住，封面 17 根 link
-    // 玩家只能搭出 16 根；x=580 的立杆还把车挡在 x≈554。现在第一根
-    // 斜撑 (580,560)->(640,496) 距右轮 64.6px，立杆也移到 x=640，
-    // 桁架照样 14 根 link（+ 小车 3 根 = 17），玩家能原样搭出来。
-    const topX = [640, 700, 760];
-    const top = topX.map((x) => placeNode(x, 496));
-    for (let i = 0; i < top.length - 1; i++) {
-      const a = w.pts[top[i]];
-      const b = w.pts[top[i + 1]];
-      w.links.push({ a: top[i], b: top[i + 1], rest: dist(a.x, a.y, b.x, b.y), kind: 'girder', broken: false, strain: 0 });
-    }
-    const diag = [[2, 0], [3, 0], [3, 1], [4, 1], [4, 2], [5, 2]];
-    for (const [di, ti] of diag) {
-      const a = w.pts[deck[di]];
-      const b = w.pts[top[ti]];
-      w.links.push({ a: deck[di], b: top[ti], rest: dist(a.x, a.y, b.x, b.y), kind: 'girder', broken: false, strain: 0 });
     }
   };
 
