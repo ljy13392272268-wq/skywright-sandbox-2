@@ -1,5 +1,5 @@
 // 第 3 轮评审复现：P1×4 + P2×6，逐条对代码实测（修前跑一遍确认 bug，修后再跑确认修好）。
-import { loadGame } from './load-game.mjs';
+import { loadGame, GAME_SRC } from './load-game.mjs';
 import { readFileSync } from 'node:fs';
 const G = loadGame();
 const { createWorld, STEP, STAR, CART, WIN_X, WIN_Y } = G;
@@ -208,7 +208,7 @@ function buildCover(w) {
 
 // ---------- P2-1 首屏横幅 + 与运行按钮重叠 ----------
 {
-  const renderSrc = readFileSync('/home/hatch/workspace/makefun/skywright-sandbox-2/game/src/render.js', 'utf8');
+  const renderSrc = readFileSync(GAME_SRC + 'render.js', 'utf8');
   const banner = renderSrc.match(/pausedBannerRect\(\) \{\s*return \{ x: ([^,]+), y: (\d+), w: (\d+), h: (\d+) \}/);
   const runBtn = renderSrc.match(/runButtonRect\(\) \{\s*return \{ x: (\d+), y: (\d+), w: (\d+), h: (\d+) \}/);
   const bx = 640 - Number(banner[3]) / 2, bw = Number(banner[3]);
@@ -254,7 +254,7 @@ function buildCover(w) {
 
 // ---------- P2-4 星星判定半径可视化 ----------
 {
-  const renderSrc = readFileSync('/home/hatch/workspace/makefun/skywright-sandbox-2/game/src/render.js', 'utf8');
+  const renderSrc = readFileSync(GAME_SRC + 'render.js', 'utf8');
   const hasZone = /STAR\.r \+ 12/.test(renderSrc) && /setLineDash/.test(renderSrc.split('STAR.r + 12')[1]?.slice(0, 400) || '');
   console.log(`P2-4 render.js 是否画出 42px 判定圈：${hasZone}`);
   const w = createWorld(7);

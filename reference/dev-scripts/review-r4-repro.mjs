@@ -93,16 +93,18 @@ const cartLinks = (w) => w.links.filter((l) => w.cart.includes(l.a) && w.cart.in
   check('P1-1 对照 标准塔仍赢', t.won && wonAt >= 35, `wonAt=${wonAt} score=${t.score}`);
 }
 
-// --- P1-2: 吸附预应变：第三根梁 (452,500)->(502,545)，端点被吸到已有节点 ---
+// --- P1-2: 吸附预应变：第三根梁 (760,500)->(810,545)，端点被吸到已有节点 ---
+// （第 5 轮后搬到右墩：左墩那根斜撑梁 (452,500)->(502,545) 距右轮心 18px，
+//  在轮子半径内，按“梁不能穿过小车”应被拦；静长逻辑不变，只换个远离小车的位置测。）
 {
   const w = createWorld(7);
-  // 先搭两根梁造出已有节点：(452,500) 和桥面节点 (520,560)。
-  // 第三根梁 (452,500)->(502,545)：落点 (502,545) 距 (520,560) 仅 23.4px（< SNAP 30），
-  // 被吸到 (520,560)，静长按画的 67.3 算、实际 90.7，应变 34.8% > 14% 断裂应变。
-  w.addBeam(452, 560, 452, 500);
-  w.addBeam(452, 560, 520, 560);
+  // 先搭两根梁造出已有节点：(760,500) 和桥面节点 (828,560)。
+  // 第三根梁 (760,500)->(810,545)：落点 (810,545) 距 (828,560) 仅 23.4px（< SNAP 30），
+  // 被吸到 (828,560)，静长按画的 67.3 算、实际 90.7，应变 34.8% > 14% 断裂应变。
+  w.addBeam(760, 560, 760, 500);
+  w.addBeam(760, 560, 828, 560);
   const before = w.links.length;
-  const link = w.addBeam(452, 500, 502, 545);
+  const link = w.addBeam(760, 500, 810, 545);
   if (link) {
     const a = w.pts[link.a], b = w.pts[link.b];
     const actual = Math.hypot(b.x - a.x, b.y - a.y);
@@ -148,8 +150,11 @@ const cartLinks = (w) => w.links.filter((l) => w.cart.includes(l.a) && w.cart.in
   for (let i = 0; i < 12; i++) w.step(STEP);
   const sag = Math.max(...deckIdx.map((i, k) => w.pts[i].y - y0[k]));
   const bodySag = w.pts[w.cart[2]].y - body0;
-  console.log('封面下挠: 桥面节点最大下挠=', sag.toFixed(1), 'px, 车身下挠=', bodySag.toFixed(1), 'px, 断链=', w.links.filter((l) => l.broken).length);
-  check('封面下挠量法：桥面节点下挠（非车身）', true, `deck=${sag.toFixed(1)} body=${bodySag.toFixed(1)}`);
+  const broken = w.links.filter((l) => l.broken).length;
+  console.log('封面下挠: 桥面节点最大下挠=', sag.toFixed(1), 'px, 车身下挠=', bodySag.toFixed(1), 'px, 断链=', broken);
+  // 真断言：桥面节点下挠应在合理区间（桁架桥有挠度但不塌），且不断链。
+  // 评审实测 10.9px，我量 11.4px——两种量法都应落在这个区间里。
+  check('封面下挠量法：桥面节点下挠（非车身）', sag >= 5 && sag <= 20 && broken === 0, `deck=${sag.toFixed(1)} body=${bodySag.toFixed(1)} broken=${broken}`);
 }
 
 // --- 6 只气球 515 帧对摆放敏感：三种摆放各测一次 ---
@@ -159,15 +164,23 @@ const cartLinks = (w) => w.links.filter((l) => w.cart.includes(l.a) && w.cart.in
     [[452, 400], [554, 400], [486, 340], [486, 280], [452, 340], [554, 340]],
     [[486, 420], [486, 360], [486, 300], [486, 240], [452, 380], [554, 380]],
   ];
-  placements.forEach((ps, k) => {
+  const results = placements.map((ps, k) => {
     const w = createWorld(7);
     for (const [x, y] of ps) w.addBalloon(x, y);
     w.running = true;
-    let wonAt = -1;
-    for (let i = 0; i < 900; i++) { w.step(STEP); if (w.won && wonAt < 0) wonAt = i; }
-    console.log(`6气球摆放${k + 1}: wonAt=${wonAt} score=${w.score} cart=${JSON.stringify(cartPos(w))}`);
+    let wonAt = -1, inCanvas = true;
+    for (let i = 0; i < 900; i++) {
+      w.step(STEP);
+      if (w.won && wonAt < 0) {
+        wonAt = i;
+        inCanvas = cartPos(w).every(([x, y]) => x >= 0 && x <= 1280 && y >= 0 && y <= 720);
+      }
+    }
+    console.log(`6气球摆放${k + 1}: wonAt=${wonAt} score=${w.score} inCanvas=${inCanvas} cart=${JSON.stringify(cartPos(w))}`);
+    return wonAt >= 0 && inCanvas;
   });
-  check('6 只气球多种摆放都能在画布内赢（帧数可不同）', true, '见上三行');
+  // 真断言：三种摆放都赢，且过关那一刻小车在画布内（不是被弹出去的）。
+  check('6 只气球多种摆放都能在画布内赢（帧数可不同）', results.every(Boolean), results.map(String).join(','));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
