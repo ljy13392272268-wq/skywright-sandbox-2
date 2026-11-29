@@ -178,12 +178,19 @@ wireInput(canvas, {
       const kind = toolKind();
       const len = Math.hypot(p.x - drag.x0, p.y - drag.y0);
       if (len >= MAT[kind].min) {
-        if (kind === 'beam') world.addBeam(drag.x0, drag.y0, p.x, p.y);
-        else if (kind === 'girder') world.addGirder(drag.x0, drag.y0, p.x, p.y);
-        else world.addRope(drag.x0, drag.y0, p.x, p.y);
-        if (world.lastPlaceBlocked === 'cart') setStatus('梁不能穿过小车');
-        dirty = true;
-        sfx.click();
+        let ok = null;
+        if (kind === 'beam') ok = world.addBeam(drag.x0, drag.y0, p.x, p.y);
+        else if (kind === 'girder') ok = world.addGirder(drag.x0, drag.y0, p.x, p.y);
+        else ok = world.addRope(drag.x0, drag.y0, p.x, p.y);
+        if (ok) {
+          dirty = true;
+          sfx.click();
+        } else if (world.lastPlaceBlocked === 'cart') {
+          // 被拦才提示，按工具说：绳索和钢梁别都写成“梁”。
+          setStatus(kind === 'rope' ? '绳索不能穿过小车' : kind === 'girder' ? '钢梁不能穿过小车' : '梁不能穿过小车');
+        } else if (world.lastPlaceBlocked === 'toolong') {
+          setStatus(kind === 'rope' ? '绳索太长了' : kind === 'girder' ? '钢梁太长了' : '梁太长了');
+        }
       }
       drag = null;
     }

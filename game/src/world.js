@@ -87,27 +87,37 @@ function createWorld(seed = 7) {
       x1 = x0 + dx; y1 = y0 + dy;
       len = mat.max;
     }
-    // 梁不能穿过小车：梁穿过轮心时，每帧 26px 的碰撞顶出会被车连杆
-    // 转成整车速度，33 帧就把残骸弹过河。轮心半个半径以内不许画线；
-    // 桥面梁是贴着轮底走的（距轮心 24px），搭桥不受影响。
+    const a = placeNode(x0, y0);
+    const b = placeNode(x1, y1);
+    if (a === b) return null;
+    // 梁不能穿过小车：按吸附后的实际落梁算（拦截不能只算拖拽线，
+    // placeNode 吸附发生在之后，画线 18px 放行、落梁可能只剩 5.3px）。
+    // 距任一小车点中心小于它的半径就拒绝：碰撞有效半径是 r+2，
+    // 梁插进轮子里（< r）每帧顶出十几像素，车连杆会把它转成整车
+    // 速度弹飞；只拦半个半径（12px）不够，12–26px 这一圈全是
+    // “能放进去、一放就重叠”。桥面梁贴着轮底走（距轮心 24px = 半径，
+    // 相切），不受影响。死车也不跳过。
+    const ax = w.pts[a].x, ay = w.pts[a].y, bx = w.pts[b].x, by = w.pts[b].y;
     for (const ci of w.cart) {
       const p = w.pts[ci];
-      if (!p || p.dead) continue;
-      if (segDist(p.x, p.y, x0, y0, x1, y1) < p.r * 0.5) {
+      if (!p) continue;
+      if (segDist(p.x, p.y, ax, ay, bx, by) < p.r) {
         w.lastPlaceBlocked = 'cart';
         return null;
       }
     }
-    const a = placeNode(x0, y0);
-    const b = placeNode(x1, y1);
-    if (a === b) return null;
     // 同一对点之间不重复建线
     for (const l of w.links) {
       if (!l.broken && ((l.a === a && l.b === b) || (l.a === b && l.b === a))) return null;
     }
-    // 静长按吸附后的实际端点距离算：placeNode 会把端点吸到已有节点上，
-    // 按画的距离算静长会自带预应变（67.3 对 90.7，34.8%），第一帧就自断。
-    const rest = dist(w.pts[a].x, w.pts[a].y, w.pts[b].x, w.pts[b].y);
+    // 静长按吸附后的实际端点距离算；超过材料上限的也不生成——
+    // 吸附会把梁拉长，拉长到 240 的木梁（上限 200）本就不该存在，
+    // 之前是靠 20% 预应变第一帧扯断才“挡住”，副作用一修规则也没了。
+    const rest = dist(ax, ay, bx, by);
+    if (rest > mat.max) {
+      w.lastPlaceBlocked = 'toolong';
+      return null;
+    }
     const link = { a, b, rest, kind, broken: false, strain: 0, scored: true };
     w.links.push(link);
     w.score += mat.score;
@@ -417,24 +427,18 @@ function createWorld(seed = 7) {
       // 气球、车轮、木箱都不是节点，碰星也不算。
       // 还要在星星半径内连续保持 36 帧（0.6 秒）：首帧定格、绳索吊上去
       // 的结构撑不到 0.6 秒，塌了就清零重数。
-      // 气球吊着的结构不算接地：先算出所有被气球系住的点（从气球出发，
-      // 沿没断的线一路连过去的点），接地 BFS 不经过这些点。气球把梁链
-      // 托住、判定却算“连通到地锚”的作弊就失效了；没吊气球的真塔不受影响。
-      const balloonHeld = new Set();
-      const bstack = [];
-      w.pts.forEach((p, i) => {
-        if (!p.dead && p.kind === 'balloon') { balloonHeld.add(i); bstack.push(i); }
-      });
-      while (bstack.length) {
-        const i = bstack.pop();
-        for (const l of w.links) {
-          if (l.broken) continue;
-          let j = -1;
-          if (l.a === i) j = l.b;
-          else if (l.b === i) j = l.a;
-          else continue;
-          if (!balloonHeld.has(j)) { balloonHeld.add(j); bstack.push(j); }
-        }
+      // 气球吊着的结构不算接地：只排除气球直接系住的锚点（绳索那头），
+      // 不排除整个连通块。气球把梁链托住、判定却算“连通到地锚”的作弊
+      // 靠的是锚点本身；塔身挂一只气球，真塔照样站得住，不该误杀整座塔。
+      // 锚点本身不算接地、接地 BFS 也不经过它，所以锚点吊着的链
+      // （锚点就是碰星点，或碰星点唯一回地面的路经过锚点）照样不赢。
+      const balloonAnchors = new Set();
+      for (const l of w.links) {
+        if (l.broken || l.kind !== 'rope') continue;
+        const a = w.pts[l.a], b = w.pts[l.b];
+        if (!a || !b || a.dead || b.dead) continue;
+        if (a.kind === 'balloon') balloonAnchors.add(l.b);
+        if (b.kind === 'balloon') balloonAnchors.add(l.a);
       }
       const adj = new Map();
       for (const l of w.links) {
@@ -447,12 +451,12 @@ function createWorld(seed = 7) {
       const grounded = new Set();
       const stack = [];
       w.pts.forEach((p, i) => {
-        if (!p.dead && p.pin && p.kind === 'node' && !balloonHeld.has(i)) { grounded.add(i); stack.push(i); }
+        if (!p.dead && p.pin && p.kind === 'node' && !balloonAnchors.has(i)) { grounded.add(i); stack.push(i); }
       });
       while (stack.length) {
         const i = stack.pop();
         for (const j of adj.get(i) || []) {
-          if (!grounded.has(j) && !balloonHeld.has(j)) { grounded.add(j); stack.push(j); }
+          if (!grounded.has(j) && !balloonAnchors.has(j)) { grounded.add(j); stack.push(j); }
         }
       }
       const touch = w.pts.some((p, i) => {
