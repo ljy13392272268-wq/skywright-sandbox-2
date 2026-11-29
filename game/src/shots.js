@@ -36,10 +36,14 @@ function runShot(world, name) {
     // 截图上看着像物理出 bug。
     world.buildStarter();
     parkCart(world);
-    // 小车停在桥面中间：左轮别贴着墩边，不然会从 452 的边缘滑下去。
-    world.placePoint(world.cart[0], 486, 536);
-    world.placePoint(world.cart[1], 554, 536);
-    world.placePoint(world.cart[2], 520, 506);
+    // 小车停在桥头（左墩 + 桥面起端）：原来停在桥面中间 (486,536)/
+    // (554,536)，第一根斜撑距前轮只有 8.4px，直接穿过前轮，封面
+    // 成了“玩家搭不出来、车也开不过去”的桁架。现在左轮 (430,536)
+    // 在墩上、右轮 (498,536) 在桥面起端，离最近的斜撑 32.5px，
+    // 左轮离墩边 12px，不会从 452 的边缘滑下去。
+    world.placePoint(world.cart[0], 430, 536);
+    world.placePoint(world.cart[1], 498, 536);
+    world.placePoint(world.cart[2], 464, 506);
     world.addBall(300, 602);
     world.addBall(380, 602);
     world.addBall(950, 602);

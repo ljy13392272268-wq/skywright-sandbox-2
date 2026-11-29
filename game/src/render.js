@@ -380,6 +380,16 @@ function draw(ctx, world, ui) {
   ctx.fillText(`分数 ${world.score}${starText}   最佳 ${ui.best}`, 560, VIEW_H - 16);
   ctx.fillText('空格 运行/暂停 · R 恢复 · C 清空 · W 风 · M 静音 · Tab 切换', 830, VIEW_H - 16);
 
+  // ---- 状态文案（画布上可见）：#status 只给读屏，1×1px 藏着，
+  // 玩家看不到“梁不能穿过小车”。画在 HUD 上方一行，被拦变红，
+  // 平时是浅色；摆拍不画（会进截图）。
+  if (ui.status && !ui.shot) {
+    const blocked = ui.status.includes('不能') || ui.status.includes('太长了');
+    ctx.fillStyle = blocked ? '#ff8a7a' : '#cfe8ff';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(ui.status, 20, VIEW_H - 44);
+  }
+
   // ---- 运行/暂停按钮（真的能点，P0-5）----
   if (!ui.title) {
     const b = runButtonRect();

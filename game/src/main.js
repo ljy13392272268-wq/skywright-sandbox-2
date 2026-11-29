@@ -10,6 +10,15 @@ canvas.width = VIEW_W * dpr;
 canvas.height = VIEW_H * dpr;
 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 const statusEl = document.getElementById('status');
+// 状态文案双份：DOM #status 留给读屏（aria-live），statusText 画在画布
+// HUD 上给玩家看——#status 是 1×1px 视觉隐藏元素，“不能穿过小车”
+// 只写进去玩家根本看不到，梁松手就没了还不知道为什么。
+let statusText = '';
+
+function setStatus(text) {
+  statusText = text;
+  if (statusEl) statusEl.textContent = text;
+}
 
 const params = new URLSearchParams(location.search);
 const shotName = params.get('shot');
@@ -31,10 +40,6 @@ let snapshot = null;
 let dirty = true;
 let best = Number(localStorage.getItem(BEST_KEY) || 0);
 let frames = 0;
-
-function setStatus(text) {
-  if (statusEl) statusEl.textContent = text;
-}
 
 function toolKind() {
   return TOOLS[tool].id;
@@ -134,25 +139,20 @@ wireInput(canvas, {
       world.eraseAt(p.x, p.y);
       dirty = true;
     } else if (kind === 'wheel') {
-      world.addWheel(p.x, p.y);
-      dirty = true;
-      sfx.pop();
+      if (world.addWheel(p.x, p.y)) { dirty = true; sfx.pop(); }
+      else setStatus('不能放在小车上');
     } else if (kind === 'balloon') {
-      world.addBalloon(p.x, p.y);
-      dirty = true;
-      sfx.pop();
+      if (world.addBalloon(p.x, p.y)) { dirty = true; sfx.pop(); }
+      else setStatus('不能放在小车上');
     } else if (kind === 'ball') {
-      world.addBall(p.x, p.y);
-      dirty = true;
-      sfx.thud();
+      if (world.addBall(p.x, p.y)) { dirty = true; sfx.thud(); }
+      else setStatus('不能放在小车上');
     } else if (kind === 'crate') {
-      world.addCrate(p.x, p.y);
-      dirty = true;
-      sfx.thud();
+      if (world.addCrate(p.x, p.y)) { dirty = true; sfx.thud(); }
+      else setStatus('不能放在小车上');
     } else if (kind === 'bomb') {
-      world.addBomb(p.x, p.y);
-      dirty = true;
-      sfx.click();
+      if (world.addBomb(p.x, p.y)) { dirty = true; sfx.click(); }
+      else setStatus('不能放在小车上');
     }
   },
   move(p) {
@@ -185,6 +185,9 @@ wireInput(canvas, {
         if (ok) {
           dirty = true;
           sfx.click();
+          // 放成了就把旧的被拦提示清掉，不然“不能穿过小车”一直留在
+          // 状态栏里，对读屏用户也是错的。
+          setStatus('');
         } else if (world.lastPlaceBlocked === 'cart') {
           // 被拦才提示，按工具说：绳索和钢梁别都写成“梁”。
           setStatus(kind === 'rope' ? '绳索不能穿过小车' : kind === 'girder' ? '钢梁不能穿过小车' : '梁不能穿过小车');
@@ -245,6 +248,8 @@ function dragPreview() {
   const len = Math.hypot(dx, dy);
   // 超长时预览截到最大长度并变红：和真正落下的梁一致，
   // 不再出现“画出来 240、落下来 200”的错觉。
+  // 穿小车也被拦时也变红：以前只在超长时变红，穿车被拦还是白线，
+  // 松手梁不出现、屏幕又没文字，玩家不知道为什么。
   let x1 = drag.x1;
   let y1 = drag.y1;
   let ok = len >= mat.min;
@@ -254,6 +259,7 @@ function dragPreview() {
     y1 = drag.y0 + dy * k;
     ok = false;
   }
+  if (ok && world.testPlace(kind, drag.x0, drag.y0, x1, y1)) ok = false;
   return { x0: drag.x0, y0: drag.y0, x1, y1, ok };
 }
 
@@ -302,6 +308,7 @@ function frame(now) {
     best,
     shot: !!shotName,
     hasRun: snapshot !== null,
+    status: statusText,
   });
   frames++;
   requestAnimationFrame(frame);
