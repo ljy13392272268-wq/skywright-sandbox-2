@@ -4,8 +4,11 @@
 
 const SHOTS = ['cover', 'flight', 'tower', 'blast'];
 
-function finish(world) {
-  if (world.won) {
+function finish(world, keepWin) {
+  // 摆拍中误触发的过关奖励要扣掉，否则截图 HUD 的星星和分数对不上
+  // 场景。但塔场景的胜利是真的（第 8 轮 P2-4）：塔尖在星星判定圈里
+  // 站满 36 帧，HUD 就该显示 ★1/2、136 分，keepWin=true 时不扣。
+  if (world.won && !keepWin) {
     world.won = false;
     world.wonSet.clear();
     world.stars = Math.max(0, world.stars - 1);
@@ -30,20 +33,20 @@ function runShot(world, name) {
   world.clearAll();
   world.challenge = 0;
   world.running = true;
+  let keepWin = false;
 
   if (name === 'cover') {
     // 小车停在桥面上、铁球落在草地上：之前小车悬空、铁球半空，
     // 截图上看着像物理出 bug。
     world.buildStarter();
     parkCart(world);
-    // 小车停在桥头（左墩 + 桥面起端）：原来停在桥面中间 (486,536)/
-    // (554,536)，第一根斜撑距前轮只有 8.4px，直接穿过前轮，封面
-    // 成了“玩家搭不出来、车也开不过去”的桁架。现在左轮 (430,536)
-    // 在墩上、右轮 (498,536) 在桥面起端，离最近的斜撑 32.5px，
-    // 左轮离墩边 12px，不会从 452 的边缘滑下去。
-    world.placePoint(world.cart[0], 430, 536);
-    world.placePoint(world.cart[1], 498, 536);
-    world.placePoint(world.cart[2], 464, 506);
+    // 小车停在桥头出生位：左轮 (452,536) 轮心正好在左墩左沿上，
+    // 右轮 (520,536) 在桥面起端，10 步后车身基本水平（-0.1°）。
+    // 第 8 轮 P1-1：原来停 (430,536)，左轮在墩沿外 22px、轮下是空气，
+    // 10 步就垂到 (435,558)、车身斜 20°，封面像车从桥上掉下去。
+    world.placePoint(world.cart[0], 452, 536);
+    world.placePoint(world.cart[1], 520, 536);
+    world.placePoint(world.cart[2], 486, 506);
     world.addBall(300, 602);
     world.addBall(380, 602);
     world.addBall(950, 602);
@@ -90,8 +93,10 @@ function runShot(world, name) {
     world.addBeam(468, 236, 580, 190);
     world.addBeam(580, 190, 610, 155);
     world.addBeam(502, 236, 610, 155);
-    // 跑到判赢为止（最多 60 步）：摘星要连续碰星 30 帧才算赢，
+    // 跑到判赢为止（最多 60 步）：摘星要连续碰星 36 帧才算赢，
     // 截图是塔站住 0.5 秒的那一刻，不是首帧定格。
+    // 这场胜利是真的，finish 时保留（第 8 轮 P2-4）。
+    keepWin = true;
     let n = 0;
     while (!world.won && n < 60) { world.step(STEP); n += 1; }
   } else if (name === 'blast') {
@@ -115,6 +120,6 @@ function runShot(world, name) {
     runSteps(world, 10);
   }
 
-  finish(world);
+  finish(world, keepWin);
   world.running = false;
 }

@@ -191,8 +191,16 @@ wireInput(canvas, {
         } else if (world.lastPlaceBlocked === 'cart') {
           // 被拦才提示，按工具说：绳索和钢梁别都写成“梁”。
           setStatus(kind === 'rope' ? '绳索不能穿过小车' : kind === 'girder' ? '钢梁不能穿过小车' : '梁不能穿过小车');
+        } else if (world.lastPlaceBlocked === 'upslope') {
+          // 第 8 轮 P2-2：上坡梁被拦时别再说“穿过小车”——梁明明没碰到车，
+          // 只是往上斜，轮子开上去会被顶飞。
+          setStatus(kind === 'rope' ? '绳索不能往上斜' : kind === 'girder' ? '钢梁不能往上斜' : '上坡梁不能贴着小车');
+        } else if (world.lastPlaceBlocked === 'steep') {
+          setStatus(kind === 'rope' ? '绳索太陡了，不能贴着小车' : kind === 'girder' ? '钢梁太陡了，不能贴着小车' : '梁太陡了，不能贴着小车');
         } else if (world.lastPlaceBlocked === 'toolong') {
           setStatus(kind === 'rope' ? '绳索太长了' : kind === 'girder' ? '钢梁太长了' : '梁太长了');
+        } else if (world.lastPlaceBlocked === 'dup') {
+          setStatus('这里已经有这根梁了');
         }
       }
       drag = null;
@@ -282,6 +290,7 @@ window.__skywright = {
 };
 
 // ---- 主循环 ----
+let launchedNotified = false;
 let last = performance.now();
 let acc = 0;
 function frame(now) {
@@ -294,6 +303,15 @@ function frame(now) {
     while (acc >= STEP) {
       world.step(STEP);
       acc -= STEP;
+    }
+    // 发射门是隐藏规则（第 8 轮 P2-3）：车被弹飞后过关不算，
+    // 得在状态栏告诉玩家，否则车到了对岸不判赢像漏判。
+    // 只在跨越关卡报：摘星/沙盒里弹飞不影响判赢。
+    if (world.challenge === 0 && world.launched && !launchedNotified) {
+      setStatus('小车被弹飞，本局不计');
+      launchedNotified = true;
+    } else if (!world.launched) {
+      launchedNotified = false;
     }
   }
   if (world.won && world.score > best) {

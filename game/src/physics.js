@@ -27,7 +27,7 @@ function movePoint(p, x, y) {
   p.px += dx; p.py += dy;
 }
 
-function groundAt(x, y) {
+function groundAt(x, y, r = 0) {
   // 石墩顶面：只有点在墩顶上方时才是地面；已经沉到墩顶下方（水里/墩侧）
   // 的点不能被抬回墩顶（第 7 轮 P2-1：落水轮子从 y=739 弹回 536）。
   // 地面（y=620）是世界地板，任何 x 都返回它。
@@ -36,6 +36,11 @@ function groundAt(x, y) {
   }
   // 河面区间没有地面，只有水
   if (x > GAP.a && x < GAP.b) return null;
+  // 第 8 轮 P2-1：已经沉到水面以下的点，即使 x 在缺口边界上
+  // （正好 520/760）或贴着墩边，也不能按地面抬回岸上——否则落水
+  // 轮子会在墩边被抬 104px。按点半径放宽缺口区间：轮子半个身子
+  // 搭在水面上时，它就是在水里。
+  if (y > WATER_TOP && x >= GAP.a - r && x <= GAP.b + r) return null;
   return GROUND_Y;
 }
 
@@ -101,20 +106,38 @@ function collide(pts, links, events) {
     if (p.pin || p.dead) continue;
     // 地面 / 石墩：落到地面时把竖直速度清零，否则 Verlet 会把压入地面的
     // 位移攒成向下的速度，滚下边缘时突然爆发。
-    const gy = groundAt(p.x, p.y);
+    const gy = groundAt(p.x, p.y, p.r);
     if (gy !== null && p.y + p.r > gy) {
       p.y = gy - p.r;
       p.py = p.y;
       const friction = p.kind === 'wheel' ? 0.995 : 0.7;
       p.px = p.x - (p.x - p.px) * friction;
     }
+    // 石墩侧面也是实体：中心掉进墩身矩形里的点沿最小穿透轴推出，
+    // 否则车能从墩侧穿过去（第 8 轮 P2-1）。中心在墩顶上方时不受影响
+    // （出生位轮心 y=536 在墩顶 560 之上）；被钉住的点跳过。
+    for (const post of POSTS) {
+      if (p.x > post.x && p.x < post.x + post.w && p.y > post.y && p.y < post.y + post.h) {
+        const dl = p.x - post.x + p.r;
+        const dr = post.x + post.w - p.x + p.r;
+        const dt = p.y - post.y + p.r;
+        const db = post.y + post.h - p.y + p.r;
+        const m = Math.min(dl, dr, dt, db);
+        if (m === dl) { p.x = post.x - p.r; p.px = p.x; }
+        else if (m === dr) { p.x = post.x + post.w + p.r; p.px = p.x; }
+        else if (m === dt) { p.y = post.y - p.r; p.py = p.y; }
+        else { p.y = post.y + post.h + p.r; p.py = p.y; }
+      }
+    }
     // 左右墙
     if (p.x < p.r) { p.x = p.r; }
     if (p.x > 1280 - p.r) { p.x = 1280 - p.r; }
     // 气球天花板：气球升到画布顶就停住，系着的小车也不会被吊出画面。
     if (p.lift && p.y < BALLOON_CEIL_Y) { p.y = BALLOON_CEIL_Y; p.py = BALLOON_CEIL_Y; }
-    // 河水：阻力 + 入水事件；沉到底就消失
-    if (p.x > GAP.a && p.x < GAP.b && p.y > WATER_TOP) {
+    // 河水：阻力 + 入水事件；沉到底就消失。缺口区间按点半径放宽
+    // （第 8 轮 P2-1）：贴着墩边沉下去的点也是在水里，别让它在边界上
+    // 既没地面又没水、一直往下掉。
+    if (p.x >= GAP.a - p.r && p.x <= GAP.b + p.r && p.y > WATER_TOP) {
       p.px = p.x - (p.x - p.px) * 0.9;
       p.py = p.y - (p.y - p.py) * 0.9;
       if (!p.splashed) {

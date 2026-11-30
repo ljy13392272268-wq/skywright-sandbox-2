@@ -153,14 +153,20 @@ function createWorld(seed = 7) {
       const mostlyUp = Math.abs(vx) <= 0.4 * d && vy < 0;
       let bdx = bx - ax, bdy = by - ay;
       const blen = Math.max(slen, 1);
-      let road = false;
-      // 路还得够平（与水平夹角 ≤30°）：75° 的竖梁哪怕向下斜，
-      // 侧面仍是一堵墙，轮子开过去照样撞上弹飞。
-      if (Math.abs(bdx) >= 0.1 * blen && Math.abs(bdy) <= 0.5 * blen) {
+      let road = false, roadFail = null;
+      // 路还得够平（与水平夹角 ≤26.6°，即 |bdy| ≤ 0.5·blen）：75° 的竖梁
+      // 哪怕向下斜，侧面仍是一堵墙，轮子开过去照样撞上弹飞。
+      // 第 8 轮 P2-2：注释原来写 30°，实际是 atan(0.5)=26.57°。
+      if (Math.abs(bdx) < 0.1 * blen) roadFail = 'vertical';
+      else if (Math.abs(bdy) > 0.5 * blen) roadFail = 'steep';
+      else {
         if (bdx < 0) { bdx = -bdx; bdy = -bdy; }
         road = bdy >= 0;
+        if (!road) roadFail = 'upslope';
       }
       if (mostlyUp && road) continue;
+      if (mostlyUp && roadFail === 'steep') return 'steep';
+      if (mostlyUp && roadFail === 'upslope') return 'upslope';
       return 'cart';
     }
     if (ai >= 0 && bi >= 0) {
@@ -188,13 +194,14 @@ function createWorld(seed = 7) {
       dx *= k; dy *= k;
       x1 = x0 + dx; y1 = y0 + dy;
     }
-    // 先试放：被拦（穿车/超长）时一个点也不建，不留 ghost 节点。
+    // 先试放：被拦（穿车/超长/上坡/太陡/重复）时一个点也不建，不留 ghost 节点。
+    // 第 8 轮 P2-2：'upslope'/'steep' 也要写进 lastPlaceBlocked，
+    // 否则 main.js 的提示分支读不到，拦了却不告诉玩家为什么。
     const block = w.testPlace(kind, x0, y0, x1, y1);
-    if (block === 'cart' || block === 'toolong') {
+    if (block) {
       w.lastPlaceBlocked = block;
       return null;
     }
-    if (block) return null;
     const a = placeNode(x0, y0);
     const b = placeNode(x1, y1);
     if (a === b) return null;

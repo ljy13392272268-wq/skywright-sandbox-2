@@ -384,7 +384,7 @@ function draw(ctx, world, ui) {
   // 玩家看不到“梁不能穿过小车”。画在 HUD 上方一行，被拦变红，
   // 平时是浅色；摆拍不画（会进截图）。
   if (ui.status && !ui.shot) {
-    const blocked = ui.status.includes('不能') || ui.status.includes('太长了');
+    const blocked = ui.status.includes('不能') || ui.status.includes('太长了') || ui.status.includes('弹飞');
     ctx.fillStyle = blocked ? '#ff8a7a' : '#cfe8ff';
     ctx.font = 'bold 15px sans-serif';
     ctx.fillText(ui.status, 20, VIEW_H - 44);
